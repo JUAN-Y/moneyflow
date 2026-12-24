@@ -102,8 +102,7 @@ export default function DeudasPage() {
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
                 <option value="loan">Préstamo</option>
                 <option value="credit_card">Tarjeta de Crédito</option>
-                <option value="personal">Deuda Personal</option>
-                <option value="other">Otro</option>
+                <option value="other">Deuda personal u otra</option>
               </select>
               <input type="number" value={total} onChange={e => setTotal(e.target.value)} required placeholder="Monto total (RD$)"
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500" />

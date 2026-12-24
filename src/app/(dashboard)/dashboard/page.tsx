@@ -9,11 +9,12 @@ export default async function DashboardPage() {
   const now = new Date()
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 
-  const [{ data: accounts }, { data: transactions }, { data: debts }, { data: goals }] = await Promise.all([
+  const [{ data: accounts }, { data: transactions }, { data: debts }, { data: goals }, { data: receivables }] = await Promise.all([
     supabase.from('accounts').select('balance').eq('user_id', user!.id),
     supabase.from('transactions').select('amount,type').eq('user_id', user!.id).gte('date', `${month}-01`),
     supabase.from('debts').select('remaining_amount,total_amount').eq('user_id', user!.id),
     supabase.from('goals').select('current_amount,target_amount,name').eq('user_id', user!.id),
+    supabase.from('receivables').select('amount').eq('user_id', user!.id).eq('status', 'pending'),
   ])
 
   const totalBalance = accounts?.reduce((s, a) => s + Number(a.balance), 0) ?? 0
@@ -21,7 +22,9 @@ export default async function DashboardPage() {
   const monthExpenses = transactions?.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0) ?? 0
   const totalDebt = debts?.reduce((s, d) => s + Number(d.remaining_amount), 0) ?? 0
   const totalSavings = goals?.reduce((s, g) => s + Number(g.current_amount), 0) ?? 0
-  const netBalance = totalBalance + monthIncome - monthExpenses - totalDebt
+  const totalReceivable = receivables?.reduce((s, r) => s + Number(r.amount), 0) ?? 0
+  // El balance de cada cuenta ya incluye lo que entró y salió: sumarlo otra vez lo contaba doble
+  const netBalance = totalBalance + totalReceivable - totalDebt
 
   const spentPct = monthIncome > 0 ? Math.min(Math.round((monthExpenses / monthIncome) * 100), 100) : 0
   const semaphore = spentPct >= 90 ? 'red' : spentPct >= 70 ? 'yellow' : 'green'
@@ -44,7 +47,7 @@ export default async function DashboardPage() {
           <div>
             <p className="text-slate-400 text-sm mb-1">Balance Neto Real</p>
             <p className="text-white text-4xl font-bold">{fmt(netBalance)}</p>
-            <p className="text-slate-500 text-xs mt-1">Ingresos + Cuentas − Gastos − Deudas</p>
+            <p className="text-slate-500 text-xs mt-1">Cuentas + Te deben − Deudas</p>
           </div>
           <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium ${
             semaphore === 'green' ? 'bg-emerald-500/20 text-emerald-400' :

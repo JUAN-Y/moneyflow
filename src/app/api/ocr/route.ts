@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import zlib from 'zlib'
+import { GEMINI_MODEL } from '@/lib/gemini'
 
 export const maxDuration = 30
 
@@ -82,11 +83,11 @@ const INCOME_KEYWORDS = [
 
 function guessCategory(desc: string): string {
   const d = desc.toLowerCase()
-  if (/supermercado|colmado|food|burger|pizza|pollo|restaurant|comida|cafe|cafeter/.test(d)) return 'Comida'
+  if (/uber\s*\*?\s*eats|bravo|supermercado|colmado|food|burger|pizza|pollo|restaurant|comida|cafe|cafeter/.test(d)) return 'Comida'
   if (/uber|taxi|metro|gasolina|gasolinera|combustible|shell|texaco|parking/.test(d)) return 'Transporte'
   if (/farmacia|medico|médico|hospital|clinica|clínica|salud|doctor/.test(d)) return 'Salud'
   if (/netflix|spotify|cine|juego|entretenimiento|disney|hbo/.test(d)) return 'Entretenimiento'
-  if (/ropa|tienda|boutique|moda|zapato|bravo/.test(d)) return 'Ropa'
+  if (/ropa|tienda|boutique|moda|zapato/.test(d)) return 'Ropa'
   if (/escuela|colegio|universidad|educacion|educación/.test(d)) return 'Educación'
   if (/claro|altice|internet|electricidad|luz|edeeste|edenorte|caasd|agua|seguro|alquiler/.test(d)) return 'Servicios'
   if (/nomina|nómina|salario|sueldo/.test(d)) return 'Salario'
@@ -175,7 +176,15 @@ function parseTransactionsFromText(rawText: string): Tx[] {
     transactions.push(...parseTokenBased(rawText))
   }
 
-  return transactions
+  return fixCardSigns(transactions)
+}
+
+// En un estado de tarjeta las compras vienen en positivo y los pagos en negativo:
+// al revés que en una cuenta. Se reconoce porque trae "PAGO RECIBIDO" en negativo.
+function fixCardSigns(txs: Tx[]): Tx[] {
+  const isCard = txs.some(t => /pago recibido/i.test(t.description) && t.type === 'expense')
+  if (!isCard) return txs
+  return txs.map(t => ({ ...t, type: t.type === 'income' ? 'expense' : 'income' }))
 }
 
 function parseTokenBased(rawText: string): Tx[] {
@@ -247,7 +256,7 @@ Categorías: Comida, Transporte, Entretenimiento, Salud, Ropa, Educación, Servi
   }
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
   )
 

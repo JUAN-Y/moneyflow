@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { applyRules, ruleKey, type Rule } from '@/lib/rules'
 import { Upload, FileText, Image, Plus, Check, X, Clock, List, Layers } from 'lucide-react'
 
 const CATEGORIES = ['Comida', 'Transporte', 'Entretenimiento', 'Salud', 'Ropa', 'Educación', 'Servicios', 'Salario', 'Otros']
@@ -36,6 +37,8 @@ export default function ImportarPage() {
   const [retryAt, setRetryAt] = useState(0)
   const [viewMode, setViewMode] = useState<'grouped' | 'list'>('grouped')
   const supabase = createClient()
+  const [saveError, setSaveError] = useState('')
+  const newRules = useRef(new Map<string, string>())
   const countdown = useCountdown(retryAt)
 
   // Build groups: merchant → { category, indices[] }
@@ -56,7 +59,13 @@ export default function ImportarPage() {
     groups.sort((a, b) => b.count - a.count)
   }
 
+  function learn(t: OcrTx | undefined, cat: string) {
+    const key = t && ruleKey(t.merchant || t.description)
+    if (key) newRules.current.set(key, cat)
+  }
+
   function updateGroupCategory(indices: number[], cat: string) {
+    indices.forEach(i => learn(editedResults[i], cat))
     setEditedResults(prev => prev.map((t, i) => indices.includes(i) ? { ...t, category: cat } : t))
   }
 
@@ -123,12 +132,16 @@ export default function ImportarPage() {
     }
 
     setOcrResults(allTx)
-    setEditedResults(allTx)
+    // Lo que el usuario ya enseñó manda sobre la categoría adivinada
+    const { data: rules } = await supabase.from('category_rules').select('keyword,category')
+    newRules.current.clear()
+    setEditedResults(applyRules(allTx, (rules ?? []) as Rule[]))
     setErrors(errs)
     setLoading(false)
   }
 
   function updateCategory(i: number, cat: string) {
+    learn(editedResults[i], cat)
     setEditedResults(prev => prev.map((t, idx) => idx === i ? { ...t, category: cat } : t))
   }
 
@@ -137,9 +150,10 @@ export default function ImportarPage() {
   }
 
   async function saveAll() {
+    setSaveError('')
     const { data: { user } } = await supabase.auth.getUser()
     const rows = editedResults.map(t => ({
-      user_id: user!.id,
+      user_id: user?.id,
       amount: t.amount,
       type: t.type,
       category: t.category || 'Otros',
@@ -149,7 +163,13 @@ export default function ImportarPage() {
       payment_method: t.payment_method || 'card',
       source: 'ocr_image',
     }))
-    await supabase.from('transactions').insert(rows)
+    const { error } = await supabase.from('transactions').insert(rows)
+    if (error) { setSaveError('No se guardaron las transacciones. Intenta otra vez.'); return }
+    const learned = [...newRules.current].map(([keyword, category]) => ({ user_id: user?.id, keyword, category }))
+    if (learned.length) {
+      const { error } = await supabase.from('category_rules').upsert(learned, { onConflict: 'user_id,keyword' })
+      if (error) setSaveError('Las transacciones se guardaron, pero no las reglas de categoría.')
+    }
     setSaved(true); setOcrResults([]); setEditedResults([]); setQueue([])
   }
 
@@ -245,6 +265,8 @@ export default function ImportarPage() {
           <p className="text-emerald-400 font-medium">Transacciones guardadas exitosamente.</p>
         </div>
       )}
+
+      {saveError && <p role="alert" className="text-red-400 text-sm">{saveError}</p>}
 
       {editedResults.length > 0 && (
         <div className="bg-white/5 rounded-2xl border border-white/5 overflow-hidden">

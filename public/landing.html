@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es-DO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MoneyFlow</title>
+<meta name="description" content="MoneyFlow junta tus bancos, tu efectivo, lo que debes y lo que te deben.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Gabarito:wght@700;800&display=swap">
+<style>
+/* Idea: el dinero como cintas con los colores de los billetes dominicanos */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#11142a);--ink:light-dark(#161a3a,#f3f4ff);--soft:light-dark(#4d5273,#b9bedd);--line:light-dark(#cfd3e6,#3a4068);--card:light-dark(#ffffff,#1b1f3d);--blue:#2350b0;--pink:#f08fb2;--orange:#f79a3a;--violet:#7446ad;--teal:#0b7f72;--red:#c2333b;--dark:#161a3a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Gabarito,Figtree,sans-serif;line-height:1.06;margin:0;text-wrap:balance}h2{font-size:clamp(32px,4.6vw,48px)}h3{font-size:23px}p{margin:0;max-width:62ch}
+.in{max-width:1240px;margin:auto;padding-inline:max(5vw,16px)}.band{padding-block:clamp(48px,7vw,96px)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px);align-items:center}
+button,.btn{font:700 16px/1.2 Figtree,sans-serif;min-height:44px;border:0;border-radius:10px;padding:12px 20px;cursor:pointer;background:var(--dark);color:#fff;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+input,select{font:600 16px Figtree,sans-serif;min-height:44px;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--card);color:var(--ink)}
+:focus-visible{outline:3px solid var(--orange);outline-offset:2px}.note{font-size:14px;color:var(--soft)}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style></head><body>
+
+<style>
+nav{display:flex;align-items:center;gap:8px 26px;padding-block:14px;flex-wrap:wrap}nav a{color:inherit;text-decoration:none;font-weight:600;padding-block:10px}nav a:hover{text-decoration:underline}
+.logo{font:800 25px Gabarito,sans-serif;display:flex;gap:10px;align-items:center;margin-right:auto}
+.hero{display:grid;grid-template-columns:1.25fr 1fr;gap:20px 56px;align-items:end;padding-block:clamp(20px,3.5vw,48px)}h1{font-size:clamp(37px,5vw,52px);font-weight:800}
+.hero .btn{background:var(--blue);margin:16px 6px 0 0}.hero .alt{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}nav .in2{background:var(--blue);color:#fff;padding:10px 18px}
+.flow{position:relative;height:clamp(420px,50vw,540px)}.flow svg{position:absolute;inset:0;width:100%;height:100%}
+.flow .l{fill:none;stroke:#fff;stroke-width:2;stroke-dasharray:3 26;stroke-linecap:round;opacity:.75;animation:f 2.4s linear infinite}@keyframes f{to{stroke-dashoffset:-29}}
+.t{position:absolute;color:#fff;font-weight:700;font-size:clamp(14px,1.5vw,18px);line-height:1.2;transform:translateY(-50%)}.t.k{color:var(--dark)}.t.o{color:var(--ink)}
+.t.a{left:max(2.5vw,12px)}.t.z{right:max(2.5vw,12px);text-align:right}.t.c{left:44%;width:12%;text-align:center;top:50%}.t b{font:800 clamp(16px,2.5vw,32px) Gabarito,sans-serif;display:block}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}nav a:not(.logo,.in2){display:none}.t.c{left:38%;width:24%}}
+</style>
+<header class="in" id="inicio"><nav aria-label="Principal"><a class="logo" href="#inicio"><svg width="38" height="30" viewBox="0 0 38 30" aria-hidden="true"><path d="M0 5C16 5 20 13 38 13" fill="none" stroke="#2350b0" stroke-width="8"/><path d="M0 24C16 24 20 20 38 20" fill="none" stroke="#f79a3a" stroke-width="7"/></svg>MoneyFlow</a><a href="#capital">Tu capital</a><a href="#aprende">Cómo aprende</a><a href="#panel">Tu panel</a><a href="#celular">En el celular</a><a class="btn in2" href="/login">Entrar</a></nav>
+<div class="hero"><h1>Mira de dónde sale tu dinero y a dónde va</h1><div><p>MoneyFlow junta tus bancos, tu efectivo, lo que debes y lo que te deben. Subes el PDF o la captura de tu banco y cada gasto queda en su lugar.</p><a class="btn" href="/register">Crear mi cuenta</a> <a class="btn alt" href="#capital">Probar la demo</a></div></div></header>
+<div class="flow" role="img" aria-label="Ejemplo: RD$89,750 salen de Banco Popular, BHD, Banreservas y efectivo, y se reparten entre casa, comida, transporte, préstamo y lo que te queda">
+<svg viewBox="0 0 1000 480" preserveAspectRatio="none" aria-hidden="true">
+<path fill="#2350b0" d="M0 20C220 20 220 90 440 90V252C220 252 220 182 0 182Z"/><path fill="#f08fb2" d="M0 227C220 227 220 252 440 252V326.5C220 326.5 220 301.5 0 301.5Z"/><path fill="#f79a3a" d="M0 346.5C220 346.5 220 326.5 440 326.5V379C220 379 220 399 0 399Z"/><path fill="#7446ad" d="M0 444C220 444 220 379 440 379V390C220 390 220 455 0 455Z"/>
+<path fill="#0b7f72" d="M560 90C780 90 780 20 1000 20V149C780 149 780 219 560 219Z"/><path fill="#c2333b" d="M560 219C780 219 780 184 1000 184V257.5C780 257.5 780 292.5 560 292.5Z"/><path fill="#f79a3a" d="M560 292.5H1000V340H560Z"/><path fill="#f08fb2" d="M560 340C780 340 780 375 1000 375V403C780 403 780 368 560 368Z"/><path fill="#7446ad" d="M560 368C780 368 780 438 1000 438V460C780 460 780 390 560 390Z"/>
+<path fill="#161a3a" d="M439 90H561V390H439Z"/>
+<g class="l"><path vector-effect="non-scaling-stroke" d="M0 160C220 160 220 230 440 230"/><path vector-effect="non-scaling-stroke" d="M0 290C220 290 220 315 440 315"/><path vector-effect="non-scaling-stroke" d="M560 198C780 198 780 128 1000 128"/><path vector-effect="non-scaling-stroke" d="M560 280C780 280 780 245 1000 245"/></g></svg>
+<div class="t a" style="top:18%">Banco Popular<br>48,500</div><div class="t a k" style="top:54%">BHD<br>22,300</div><div class="t a k" style="top:77.6%">Banreservas<br>15,750</div><div class="t a o" style="top:98%">Efectivo 3,200</div>
+<div class="t c">Tienes<b>89,750</b></div>
+<div class="t z" style="top:15%">Te queda<br>38,600</div><div class="t z" style="top:45%">Casa<br>22,000</div><div class="t z k" style="top:65.9%">Comida 14,200</div><div class="t z k" style="top:81%">Transporte 8,450</div><div class="t z o" style="top:98.5%">Préstamo 6,500</div></div>
+<p class="in note" style="margin-block:14px 0;max-width:1240px">Cifras de ejemplo en RD$, aquí y en el resto de la página.</p>
+
+<style>
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,170px);gap:14px;align-items:center;padding-block:7px;border-bottom:1px solid var(--line)}.row label{font-weight:600}.row input{text-align:right}
+.real{background:var(--teal);color:#fff;padding:clamp(24px,4vw,44px);border-radius:18px}.real strong{display:block;font:800 clamp(42px,6.4vw,72px)/1.05 Gabarito,sans-serif;margin:6px 0 22px;overflow-wrap:anywhere}
+.b{margin-top:14px;font-weight:600}.b span{display:flex;justify-content:space-between;gap:12px}.b i{display:block;height:20px;border-radius:5px;margin-top:4px;min-width:2px;transition:width .25s}
+.lead{margin:16px 0 26px;color:var(--soft)}
+</style>
+<section class="band in two" id="capital"><div><h2>Lo que tienes no es lo que dice el banco</h2><p class="lead">MoneyFlow suma tus cuentas y tu efectivo, agrega lo que te deben y descuenta préstamos y cuotas. Cambia los montos y mira tu valor real.</p><div id="rows"></div></div>
+<div class="real" aria-live="polite">Tu valor real<strong id="real"></strong><div id="bars"></div><p style="margin-top:24px">Los préstamos que hiciste llevan recordatorio, para que no se te olvide cobrar.</p></div></section>
+
+<style>
+#aprende{background:var(--blue);color:#fff}#aprende .lead{color:#dfe7ff}.seg{display:flex;gap:8px;flex-wrap:wrap}.seg button{background:transparent;border:2px solid #fff;color:#fff}.seg button[aria-pressed=true]{background:#fff;color:var(--dark)}
+.ocr{background:#fff;color:var(--dark);border-radius:18px;overflow:hidden}.cap{background:var(--pink);padding:24px}.cap small{font-size:14px;font-weight:600}.cap b{display:block;font:800 40px/1.1 Gabarito,sans-serif}
+dl{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;margin:0;padding:22px 24px 6px}dt{color:#4d5273}dd{margin:0;font-weight:700;text-align:right}
+.ask{padding:14px 24px 24px}.ask p{font-weight:600;margin-bottom:12px;min-height:3.1em}.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{background:#e8edfb;color:var(--dark);padding:10px 15px}.chips button[aria-pressed=true]{background:var(--teal);color:#fff}#next{width:100%;margin-top:16px}
+#rules{margin:0;padding:0;list-style:none}#rules li{padding:10px 0;border-top:1px solid #7c9be0;display:flex;justify-content:space-between;gap:14px}
+</style>
+<section id="aprende" class="band"><div class="in two"><div><h2>Le enseñas una vez y se acuerda</h2><p class="lead">De la captura, la IA saca la fecha, el monto, el comercio y el método de pago. Dile qué es Pizarelli: la próxima vez lo pone sola. Cada perfil tiene sus propias reglas.</p><div class="seg" id="prof" role="group" aria-label="Perfil"></div><h3 style="margin:30px 0 12px" id="rt"></h3><ul id="rules"></ul></div>
+<div class="ocr"><div class="cap"><small>Captura de tu banco</small><b id="cm"></b><span id="cn"></span></div><dl id="ex"></dl><div class="ask"><p id="q" aria-live="polite"></p><div class="chips" id="chips" role="group" aria-label="Categoría"></div><button id="next">Subir otra captura</button></div></div></div></section>
+
+<style>
+.dash{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px);margin-top:36px}.pie{display:grid;grid-template-columns:minmax(150px,230px) minmax(0,1fr);gap:24px;align-items:center}.pie svg{width:100%;display:block}
+.key div{display:grid;grid-template-columns:14px 1fr auto;gap:10px;align-items:center;padding:6px 0;font-weight:600}.key i{width:14px;height:14px;border-radius:4px}
+form{display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;align-items:end;margin-top:36px;padding-top:26px;border-top:3px solid var(--orange)}form label{font-weight:600;font-size:15px}form label>*{margin-top:4px}form button{background:var(--orange);color:var(--dark)}#undo{background:transparent;color:var(--ink);border:1.5px solid var(--line)}#undo:disabled{opacity:.45;cursor:default}
+.dash .b{margin-top:7px}.m{margin-top:16px;font-weight:700}
+@media(max-width:820px){.dash{grid-template-columns:minmax(0,1fr)}form{grid-template-columns:1fr 1fr}}@media(max-width:440px){.pie{grid-template-columns:minmax(0,1fr)}.pie svg{max-width:220px;margin:auto}}
+</style>
+<section class="band in" id="panel"><h2>Lo que ganas contra lo que gastas</h2><p class="lead" style="margin-bottom:0">¿Pagaste en la calle con efectivo? Anótalo en segundos y los gráficos cambian al momento. Pruébalo abajo.</p>
+<div class="dash"><div><h3 style="margin-bottom:18px">En qué se fue diciembre</h3><div class="pie"><svg viewBox="0 0 120 120" id="pie" role="img" aria-label="Gastos de diciembre por categoría"></svg><div class="key" id="key"></div></div></div><div><h3>Últimos tres meses</h3><div id="months"></div></div></div>
+<form id="cash"><label>Gasté en efectivo (RD$)<input id="amt" inputmode="decimal" placeholder="350" autocomplete="off" required></label><label>En<select id="cat"></select></label><button>Anotar gasto</button><button type="button" id="undo" disabled>Deshacer</button><p class="note" id="msg" aria-live="polite" style="grid-column:1/-1"></p></form></section>
+
+<style>
+#celular{background:var(--orange);color:var(--dark);overflow:hidden;padding-bottom:0}#celular .two{align-items:end}.steps{padding-bottom:clamp(48px,7vw,96px)}.steps h3{margin:26px 0 6px}.steps p{margin-top:14px}.steps h3+p{margin:0}
+.ph{width:min(330px,86%);margin:auto;background:var(--dark);border-radius:44px 44px 0 0;padding:13px 13px 0;box-shadow:26px 0 0 #dc7b1c}.sc{background:#fff;border-radius:32px 32px 0 0;padding:20px 20px 0;height:430px;overflow:hidden}.sc b{font:800 36px Gabarito,sans-serif;display:block;color:var(--teal)}.sc svg{display:block;width:calc(100% + 40px);margin:12px -20px;height:120px}.sc div{display:flex;justify-content:space-between;padding:11px 0;border-top:1px solid #d9dcec;font-weight:600;font-size:15px}
+footer{background:var(--dark);color:#fff;padding-block:44px}footer .in{display:flex;flex-wrap:wrap;gap:18px 48px;justify-content:space-between;align-items:center}footer .note{color:#b9bedd}footer .logo{margin:0;flex-basis:100%}
+</style>
+<section id="celular" class="band"><div class="in two"><div class="steps"><h2>Se instala en tu celular sin pasar por la tienda</h2><p>Es una app web: abre rápido, ocupa poco espacio y queda con su ícono junto a las demás.</p><h3>En iPhone</h3><p>Ábrela en Safari, toca Compartir y elige “Agregar a inicio”.</p><h3>En Android</h3><p>Ábrela en Chrome, toca el menú y elige “Instalar app”.</p></div>
+<div class="ph" aria-hidden="true"><div class="sc">Tu valor real<b id="pv"></b><svg viewBox="0 0 300 120" preserveAspectRatio="none"><path fill="#2350b0" d="M0 8C130 8 170 30 300 20V66C170 76 130 54 0 54Z"/><path fill="#f08fb2" d="M0 60C130 60 170 78 300 70V92C170 100 130 82 0 82Z"/><path fill="#7446ad" d="M0 90C130 90 170 104 300 97V108C170 115 130 101 0 101Z"/></svg><div><span>Pizarelli</span><span>−1,250</span></div><div><span>Farmacia</span><span>−640</span></div><div><span>Colmado, efectivo</span><span>−350</span></div><div><span>Cobrar a un amigo</span><span>8,000</span></div></div></div></div></section>
+<footer><div class="in"><a class="logo" href="#inicio" style="color:#fff;text-decoration:none">MoneyFlow</a><p>En desarrollo en República Dominicana.</p><p class="note">Los nombres de bancos y comercios pertenecen a sus dueños y aparecen como ejemplo. MoneyFlow no está afiliada a ellos. Lo que escribes en esta demo no se envía a ninguna parte.</p></div></footer>
+
+<script>{
+const $=i=>document.getElementById(i),f=n=>(n<0?'−':'')+Math.abs(n).toLocaleString('en-US',{maximumFractionDigits:2}),rd=n=>(n<0?'−':'')+'RD$'+f(Math.abs(n));
+const num=s=>{const n=parseFloat(String(s).replace(/[^\d.]/g,''));return isFinite(n)?Math.min(n,1e10):0};
+const F=['Banco Popular','BHD','Banreservas','Efectivo','Me deben','Debo'];
+const C={Casa:'#c2333b',Comida:'#f79a3a',Transporte:'#f08fb2','Préstamo':'#7446ad',Salud:'#2350b0'},B={Casa:22000,Comida:14200,Transporte:8450,'Préstamo':6500,Salud:0};
+const M=[['Pizarelli',1250,'3 dic 2026','Tarjeta de crédito'],['Farmacia',640,'5 dic 2026','Tarjeta de débito'],['Pizarelli',890,'11 dic 2026','Tarjeta de crédito'],['Bomba de gasolina',1500,'14 dic 2026','Tarjeta de débito'],['Farmacia',415,'19 dic 2026','Tarjeta de débito'],['Pizarelli',1430,'22 dic 2026','Tarjeta de crédito']];
+const K=['Comida','Salud','Transporte','Salidas','Trabajo'];
+let S={v:[48500,22300,15750,3200,8000,31000],p:0,i:0,r:[{},{Pizarelli:'Salidas'}],x:[],d:['','Comida']},fresh=false;
+const bar=(l,n,m,c)=>`<div class="b"><span><span>${l}</span><span>${f(n)}</span></span><i style="width:${m?n/m*100:0}%;background:${c}"></i></div>`;
+const val=()=>{const v=S.v,a=v[0]+v[1]+v[2]+v[3],r=a+v[4]-v[5],m=Math.max(a,v[4],v[5]);$('real').textContent=$('pv').textContent=rd(r);$('bars').innerHTML=bar('Cuentas y efectivo',a,m,'#fff')+bar('Más lo que te deben',v[4],m,'#f79a3a')+bar('Menos lo que debes',v[5],m,'#f08fb2')};
+const learn=()=>{const m=M[S.i%M.length],R=S.r[S.p],k=R[m[0]];
+$('prof').innerHTML=['Tu perfil','Otro perfil'].map((n,i)=>`<button data-p="${i}" aria-pressed="${i==S.p}">${n}</button>`).join('');
+$('cm').textContent=rd(m[1]);$('cn').textContent=m[0];
+$('ex').innerHTML=[['Fecha',m[2]],['Monto',rd(m[1])],['Comercio',m[0]],['Método de pago',m[3]]].map(e=>`<dt>${e[0]}</dt><dd>${e[1]}</dd>`).join('');
+$('q').textContent=!k?`¿Qué es ${m[0]} para ti? Escoge una categoría.`:fresh?`Listo. La próxima vez, ${m[0]} irá sola a ${k}.`:`${m[0]} ya está en ${k}: la app recordó tu regla. Puedes cambiarla.`;
+$('chips').innerHTML=K.map(c=>`<button data-k="${c}" aria-pressed="${c==k}">${c}</button>`).join('');
+$('rt').textContent=S.p?'Reglas del otro perfil':'Tus reglas';const e=Object.entries(R);
+$('rules').innerHTML=e.length?e.map(([a,b])=>`<li><span>${a}</span><b>${b}</b></li>`).join(''):'<li>Todavía ninguna. Escoge una categoría para crear la primera.</li>'};
+const dash=()=>{const t={...B};S.x.forEach(([a,c])=>t[c]+=a);const T=Object.values(t).reduce((a,b)=>a+b);let o=0;
+$('pie').innerHTML=Object.entries(t).map(([c,n])=>{const p=n/T*100,s=n?`<circle cx="60" cy="60" r="45" fill="none" stroke="${C[c]}" stroke-width="28" pathLength="100" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${-o}" transform="rotate(-90 60 60)"/>`:'';o+=p;return s}).join('')+`<text x="60" y="65" text-anchor="middle" fill="var(--ink)" font-size="${T>=1e6?9:13}" font-weight="700">${f(Math.round(T))}</text>`;
+$('key').innerHTML=Object.entries(t).map(([c,n])=>`<div><i style="background:${C[c]}"></i><span>${c}</span><span>${f(n)}</span></div>`).join('');
+const Q=[['Octubre',62000,55300],['Noviembre',62000,58900],['Diciembre',71000,T]],m=Math.max(...Q.flatMap(q=>[q[1],q[2]]));
+$('months').innerHTML=Q.map(q=>`<div class="m">${q[0]}</div>`+bar('Gano',q[1],m,'#0b7f72')+bar('Gasto',q[2],m,'#f79a3a')).join('');$('undo').disabled=!S.x.length};
+const start=d=>{if(d&&d.v)S=d;
+$('rows').innerHTML=F.map((n,i)=>`<div class="row"><label for="v${i}">${n}</label><input id="v${i}" inputmode="decimal" autocomplete="off" value="${f(S.v[i])}"></div>`).join('');
+$('cat').innerHTML=Object.keys(B).map(c=>`<option>${c}</option>`).join('');$('amt').value=S.d[0];$('cat').value=S.d[1];
+$('rows').oninput=e=>{S.v[+e.target.id.slice(1)]=num(e.target.value);val()};$('rows').onchange=e=>e.target.value=f(num(e.target.value));
+$('prof').onclick=e=>{const b=e.target.closest('button');if(b){S.p=+b.dataset.p;fresh=false;learn();$('prof').children[S.p].focus()}};
+$('chips').onclick=e=>{const b=e.target.closest('button');if(b){const k=b.dataset.k;S.r[S.p][M[S.i%M.length][0]]=k;fresh=true;learn();$('chips').children[K.indexOf(k)].focus()}};
+$('next').onclick=()=>{S.i++;fresh=false;learn()};
+$('amt').oninput=$('cat').onchange=()=>S.d=[$('amt').value,$('cat').value];
+$('cash').onsubmit=e=>{e.preventDefault();const a=num($('amt').value),c=$('cat').value;if(!a){$('msg').textContent='Escribe un monto mayor que cero.';return}S.x.push([a,c]);S.d=['',c];$('amt').value='';$('msg').textContent=`Anotado: ${rd(a)} en ${c}.`;dash()};
+$('undo').onclick=()=>{const u=S.x.pop();if(u)$('msg').textContent=`Quitado: ${rd(u[0])} en ${u[1]}.`;dash()};
+val();learn();dash()};
+const h=window.claude?.hot;h?.snapshot?.(()=>S);h?.ready?h.ready(start):start(h?.data);
+}</script></body></html>

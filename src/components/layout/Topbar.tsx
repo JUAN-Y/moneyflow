@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 const titles: Record<string, string> = {
   '/dashboard': 'Dashboard', '/cuentas': 'Cuentas', '/ingresos': 'Ingresos',
   '/gastos': 'Gastos', '/prestamos': 'Préstamos', '/deudas': 'Deudas',
-  '/presupuesto': 'Presupuesto', '/metas': 'Metas', '/historial': 'Historial',
+  '/por-cobrar': 'Por cobrar', '/presupuesto': 'Presupuesto', '/metas': 'Metas', '/historial': 'Historial',
   '/importar': 'Importar', '/moneyflow-ai': 'MoneyFlow AI', '/ajustes': 'Ajustes',
 }
 
@@ -16,6 +16,7 @@ const PAGES = [
   { label: 'Dashboard', href: '/dashboard' }, { label: 'Cuentas', href: '/cuentas' },
   { label: 'Ingresos', href: '/ingresos' }, { label: 'Gastos', href: '/gastos' },
   { label: 'Préstamos', href: '/prestamos' }, { label: 'Deudas', href: '/deudas' },
+  { label: 'Por cobrar', href: '/por-cobrar' },
   { label: 'Presupuesto', href: '/presupuesto' }, { label: 'Metas', href: '/metas' },
   { label: 'Historial', href: '/historial' }, { label: 'Importar', href: '/importar' },
   { label: 'MoneyFlow AI', href: '/moneyflow-ai' },

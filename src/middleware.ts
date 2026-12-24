@@ -24,6 +24,11 @@ export async function middleware(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   const path = request.nextUrl.pathname
 
+  // Portada: el sitio para visitantes, el panel para quien ya entró
+  if (path === '/' && !user) {
+    return NextResponse.rewrite(new URL('/landing.html', request.url))
+  }
+
   const publicPaths = ['/login', '/register', '/auth/callback']
   const isPublic = publicPaths.some(p => path.startsWith(p))
 
@@ -39,5 +44,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
 }

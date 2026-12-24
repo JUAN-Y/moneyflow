@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import {
   LayoutDashboard, Landmark, TrendingUp, CreditCard,
   HandCoins, Wallet, PiggyBank, Target, History,
-  Bot, Settings, ChevronLeft, Upload
+  Bot, Settings, HandHeart, ChevronLeft, Upload
 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -16,6 +16,7 @@ const navItems = [
   { href: '/gastos',         label: 'Gastos',        icon: CreditCard },
   { href: '/prestamos',      label: 'Préstamos',     icon: HandCoins },
   { href: '/deudas',         label: 'Deudas',        icon: Wallet },
+  { href: '/por-cobrar',     label: 'Por cobrar',    icon: HandHeart },
   { href: '/presupuesto',    label: 'Presupuesto',   icon: PiggyBank },
   { href: '/metas',          label: 'Metas',         icon: Target },
   { href: '/historial',      label: 'Historial',     icon: History },
