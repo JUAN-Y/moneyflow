@@ -2,16 +2,18 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import EditButton from '@/components/EditButton'
+import { transactionFields } from '@/lib/fields'
 import { ALL_CATEGORIES, isInternal } from '@/lib/categories'
 import { Filter, Download } from 'lucide-react'
 
-const CATEGORIES = ['Todas', ...ALL_CATEGORIES]
 const TYPES = ['Todos', 'income', 'expense']
 
 type Transaction = { id: string; merchant: string; amount: number; type: string; category: string; date: string; payment_method: string; description: string; accounts: { name: string } | null }
 
 export default function HistorialPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([])
   const [filtered, setFiltered] = useState<Transaction[]>([])
   const [catFilter, setCatFilter] = useState('Todas')
   const [accFilter, setAccFilter] = useState('Todas')
@@ -22,6 +24,7 @@ export default function HistorialPage() {
   const supabase = createClient()
 
   useEffect(() => {
+    supabase.from('accounts').select('id,name').order('created_at').then(({ data }) => { if (data) setAccounts(data) })
     supabase.from('transactions').select('*, accounts(name)').order('date', { ascending: false }).limit(1000)
       .then(({ data }) => { if (data) { setTransactions(data); setFiltered(data) } })
   }, [])
@@ -45,6 +48,9 @@ export default function HistorialPage() {
     a.click()
   }
 
+  // Las de siempre más las que el usuario haya escrito
+  const own = [...new Set([...ALL_CATEGORIES, ...transactions.map(t => t.category)])]
+  const categories = ['Todas', ...own]
   const totalIncome = filtered.filter(t => t.type === 'income' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0)
   const totalExpense = filtered.filter(t => t.type === 'expense' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0)
 
@@ -82,7 +88,7 @@ export default function HistorialPage() {
             <label className="text-slate-500 text-xs mb-1 block">Categoría</label>
             <select value={catFilter} onChange={e => setCatFilter(e.target.value)}
               className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500">
-              {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+              {categories.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
           <div>
@@ -131,9 +137,13 @@ export default function HistorialPage() {
                     <p className="text-slate-500 text-xs">{t.date} · {t.category} · {t.accounts?.name ?? 'Sin cuenta'}</p>
                   </div>
                 </div>
-                <span className={`text-sm font-semibold ${t.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>
-                  {t.type === 'income' ? '+' : '-'}RD$ {Number(t.amount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
-                </span>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className={`text-sm font-semibold ${t.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>
+                    {t.type === 'income' ? '+' : '-'}RD$ {Number(t.amount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+                  </span>
+                  <EditButton table="transactions" record={t} fields={transactionFields(accounts)} categories={own} title="Editar movimiento" select="*, accounts(name)"
+                    onSaved={r => setTransactions(prev => prev.map(x => x.id === r.id ? r : x))} onDeleted={id => setTransactions(prev => prev.filter(x => x.id !== id))} />
+                </div>
               </div>
             ))}
           </div>

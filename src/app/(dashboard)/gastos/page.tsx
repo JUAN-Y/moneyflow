@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { EXPENSE_CATEGORIES, isInternal } from '@/lib/categories'
+import { ALL_CATEGORIES, EXPENSE_CATEGORIES, isInternal } from '@/lib/categories'
+import EditButton from '@/components/EditButton'
+import { transactionFields } from '@/lib/fields'
 import { localDate } from '@/lib/dates'
 import { Plus, TrendingDown, Upload } from 'lucide-react'
 
@@ -20,9 +22,11 @@ export default function GastosPage() {
   const [method, setMethod] = useState('cash')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([])
   const [supabase] = useState(createClient)
 
   useEffect(() => {
+    supabase.from('accounts').select('id,name').order('created_at').then(({ data }) => { if (data) setAccounts(data) })
     supabase.from('transactions').select('*')
       .eq('type', 'expense')
       .gte('date', `${localDate().slice(0, 7)}-01`)
@@ -87,7 +91,11 @@ export default function GastosPage() {
               <p className="text-white text-sm font-medium truncate">{e.merchant}</p>
               <p className="text-slate-500 text-xs">{e.date} · {e.category} · {e.payment_method}</p>
             </div>
-            <span className="text-red-400 font-semibold text-sm flex-shrink-0">-RD$ {Number(e.amount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <span className="text-red-400 font-semibold text-sm flex-shrink-0">-RD$ {Number(e.amount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>
+              <EditButton table="transactions" record={e} fields={transactionFields(accounts)} categories={ALL_CATEGORIES} title="Editar movimiento"
+                onSaved={r => setExpenses(prev => r.type === 'expense' && !isInternal(r.category) ? prev.map(x => x.id === r.id ? r : x) : prev.filter(x => x.id !== r.id))} onDeleted={id => setExpenses(prev => prev.filter(x => x.id !== id))} />
+            </div>
           </div>
         ))}
       </div>

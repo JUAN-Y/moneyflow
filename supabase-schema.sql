@@ -71,7 +71,8 @@ create table budgets (
   user_id uuid references auth.users on delete cascade not null,
   category text not null,
   limit_amount numeric(12,2) not null,
-  month text not null, -- formato: '2026-06'
+  month text, -- opcional; formato: '2026-06'
+  period text default 'monthly',
   created_at timestamp with time zone default now()
 );
 

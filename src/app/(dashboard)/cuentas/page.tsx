@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import EditButton from '@/components/EditButton'
+import { ACCOUNT_FIELDS } from '@/lib/fields'
 import { isCard } from '@/lib/accounts'
-import { Plus, Landmark, Wallet, CreditCard, Pencil } from 'lucide-react'
+import { Plus, Landmark, Wallet, CreditCard } from 'lucide-react'
 
 type Account = { id: string; name: string; bank: string; balance: number; type: string }
 
@@ -15,8 +17,6 @@ export default function CuentasPage() {
   const [balance, setBalance] = useState('')
   const [type, setType] = useState('checking')
   const [saving, setSaving] = useState(false)
-  const [editId, setEditId] = useState<string | null>(null)
-  const [editValue, setEditValue] = useState('')
   const [error, setError] = useState('')
   const supabase = createClient()
 
@@ -28,22 +28,15 @@ export default function CuentasPage() {
 
   const total = accounts.filter(a => !isCard(a)).reduce((s, a) => s + Number(a.balance), 0)
 
-  async function saveBalance(e: React.FormEvent, id: string) {
-    e.preventDefault()
-    setError('')
-    const { error } = await supabase.from('accounts').update({ balance: parseFloat(editValue) }).eq('id', id)
-    if (error) { setError('No se pudo actualizar el monto.'); return }
-    setAccounts(prev => prev.map(a => a.id === id ? { ...a, balance: parseFloat(editValue) } : a))
-    setEditId(null)
-  }
-
   async function addAccount(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
     const { data: { user } } = await supabase.auth.getUser()
-    const { data } = await supabase.from('accounts').insert({
-      user_id: user!.id, name, bank, balance: parseFloat(balance), type
+    setError('')
+    const { data, error } = await supabase.from('accounts').insert({
+      user_id: user?.id, name, bank, balance: parseFloat(balance), type
     }).select().single()
+    if (error) { setError('No se pudo crear la cuenta. Intenta otra vez.'); setShowForm(false); setSaving(false); return }
     if (data) setAccounts(prev => [...prev, data])
     setName(''); setBank(''); setBalance(''); setShowForm(false); setSaving(false)
   }
@@ -65,23 +58,15 @@ export default function CuentasPage() {
               <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center">
                 {isCard(acc) ? <CreditCard size={18} className="text-blue-400" /> : acc.type === 'cash' ? <Wallet size={18} className="text-emerald-400" /> : <Landmark size={18} className="text-emerald-400" />}
               </div>
-              <div>
-                <p className="text-white text-sm font-medium">{acc.name}</p>
+              <div className="flex-1 min-w-0">
+                <p className="text-white text-sm font-medium truncate">{acc.name}</p>
                 <p className="text-slate-500 text-xs">{acc.bank}</p>
               </div>
+              <EditButton table="accounts" record={acc} fields={ACCOUNT_FIELDS} title="Editar cuenta"
+                deleteNote="Se quita la cuenta; sus movimientos se quedan en Historial como 'Sin cuenta'."
+                onSaved={r => setAccounts(prev => prev.map(a => a.id === r.id ? r : a))} onDeleted={id => setAccounts(prev => prev.filter(a => a.id !== id))} />
             </div>
-            {editId === acc.id ? (
-              <form onSubmit={e => saveBalance(e, acc.id)} className="flex gap-2">
-                <input aria-label="Monto actual en RD$" type="number" step="0.01" required autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
-                  className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
-                <button className="bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg px-3 text-sm">Guardar</button>
-              </form>
-            ) : (
-              <div className="flex items-center justify-between">
-                <p className="text-white text-xl font-bold">RD$ {Number(acc.balance).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</p>
-                <button aria-label={`Actualizar monto de ${acc.name}`} onClick={() => { setEditId(acc.id); setEditValue(String(acc.balance)) }} className="p-2 text-slate-500 hover:text-white"><Pencil size={16} /></button>
-              </div>
-            )}
+            <p className="text-white text-xl font-bold">RD$ {Number(acc.balance).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</p>
             <p className="text-slate-500 text-xs mt-1">{isCard(acc) ? 'Crédito disponible, no se suma al total' : 'Balance disponible'}</p>
           </div>
         ))}

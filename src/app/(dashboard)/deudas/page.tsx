@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import EditButton from '@/components/EditButton'
+import { DEBT_FIELDS } from '@/lib/fields'
 import { Plus, AlertCircle, X } from 'lucide-react'
 
 type Debt = { id: string; name: string; total_amount: number; remaining_amount: number; monthly_payment: number; due_date: string; type: string }
@@ -73,7 +75,11 @@ export default function DeudasPage() {
                   </div>
                   <p className="text-slate-500 text-xs">Pago mensual: RD$ {Number(d.monthly_payment).toLocaleString('es-DO')}</p>
                 </div>
-                <span className="text-red-400 font-semibold text-sm">RD$ {Number(d.remaining_amount).toLocaleString('es-DO')}</span>
+                <div className="flex items-center gap-1">
+                  <span className="text-red-400 font-semibold text-sm">RD$ {Number(d.remaining_amount).toLocaleString('es-DO')}</span>
+                  <EditButton table="debts" record={d} fields={DEBT_FIELDS} title="Editar deuda"
+                    onSaved={r => setDebts(prev => prev.map(x => x.id === r.id ? r : x))} onDeleted={id => setDebts(prev => prev.filter(x => x.id !== id))} />
+                </div>
               </div>
               <div className="w-full bg-white/10 rounded-full h-1.5 mb-1">
                 <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${pct}%` }} />

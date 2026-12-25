@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import EditButton from '@/components/EditButton'
+import { RECEIVABLE_FIELDS } from '@/lib/fields'
 import { localDate } from '@/lib/dates'
 import { Check, HandCoins, Plus } from 'lucide-react'
 
@@ -91,6 +93,8 @@ export default function PorCobrarPage() {
               <button onClick={() => markPaid(i.id)} className="flex items-center gap-1 bg-white/10 hover:bg-white/15 text-white px-3 py-2 rounded-lg text-xs transition-colors">
                 <Check size={14} /> Cobrado
               </button>
+              <EditButton table="receivables" record={i} fields={RECEIVABLE_FIELDS} title="Editar cobro"
+                onSaved={r => setItems(prev => prev.map(x => x.id === r.id ? r : x))} onDeleted={id => setItems(prev => prev.filter(x => x.id !== id))} />
             </div>
           )
         })}

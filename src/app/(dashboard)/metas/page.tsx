@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Plus, Target, X, Trash2, PlusCircle } from 'lucide-react'
+import EditButton from '@/components/EditButton'
+import { GOAL_FIELDS } from '@/lib/fields'
+import { Plus, Target, X, PlusCircle } from 'lucide-react'
 
 type Goal = { id: string; name: string; target_amount: number; current_amount: number; deadline: string }
 
@@ -47,11 +49,6 @@ export default function MetasPage() {
     setShowContrib(null); setContribAmount('')
   }
 
-  async function deleteGoal(id: string) {
-    await supabase.from('goals').delete().eq('id', id)
-    setGoals(prev => prev.filter(g => g.id !== id))
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -74,7 +71,8 @@ export default function MetasPage() {
                   </div>
                   <p className="text-white font-medium text-sm">{g.name}</p>
                 </div>
-                <button onClick={() => deleteGoal(g.id)} className="text-slate-600 hover:text-red-400 flex-shrink-0"><Trash2 size={14} /></button>
+                <EditButton table="goals" record={g} fields={GOAL_FIELDS} title="Editar meta"
+                  onSaved={r => setGoals(prev => prev.map(x => x.id === r.id ? r : x))} onDeleted={id => setGoals(prev => prev.filter(x => x.id !== id))} />
               </div>
 
               <p className="text-white text-xl font-bold mb-0.5">RD$ {Number(g.current_amount).toLocaleString('es-DO')}</p>

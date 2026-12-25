@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { isInternal } from '@/lib/categories'
+import EditButton from '@/components/EditButton'
+import { transactionFields } from '@/lib/fields'
+import { ALL_CATEGORIES, isInternal } from '@/lib/categories'
 import { Plus, TrendingUp, X } from 'lucide-react'
 
 const CATEGORIES = ['Salario', 'Freelance', 'Bonos', 'Inversiones', 'Alquiler', 'Ventas', 'Otros']
@@ -18,9 +20,11 @@ export default function IngresosPage() {
   const [category, setCategory] = useState('Salario')
   const [date, setDate] = useState(new Date().toISOString().split('T')[0])
   const [method, setMethod] = useState('transfer')
+  const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([])
   const supabase = createClient()
 
   useEffect(() => {
+    supabase.from('accounts').select('id,name').order('created_at').then(({ data }) => { if (data) setAccounts(data) })
     const now = new Date()
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
     supabase.from('transactions').select('*')
@@ -79,7 +83,11 @@ export default function IngresosPage() {
                   <p className="text-white text-sm font-medium">{i.merchant || i.description}</p>
                   <p className="text-slate-500 text-xs">{i.date} · {i.category} · {i.payment_method}</p>
                 </div>
-                <span className="text-emerald-400 font-semibold text-sm">+RD$ {Number(i.amount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className="text-emerald-400 font-semibold text-sm">+RD$ {Number(i.amount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>
+                  <EditButton table="transactions" record={i} fields={transactionFields(accounts)} categories={ALL_CATEGORIES} title="Editar movimiento"
+                    onSaved={r => setItems(prev => r.type === 'income' && !isInternal(r.category) ? prev.map(x => x.id === r.id ? r : x) : prev.filter(x => x.id !== r.id))} onDeleted={id => setItems(prev => prev.filter(x => x.id !== id))} />
+                </div>
               </div>
             ))}
           </div>

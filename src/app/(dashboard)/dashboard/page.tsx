@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { TrendingUp, TrendingDown, Wallet, Landmark, CreditCard, AlertCircle, HandCoins, PiggyBank, ArrowUpRight } from 'lucide-react'
+import DashboardSections from '@/components/DashboardSections'
 import { isCard } from '@/lib/accounts'
 import { isInternal } from '@/lib/categories'
 import Link from 'next/link'
@@ -42,9 +43,8 @@ export default async function DashboardPage() {
     { label: 'Balance', value: totalBalance, color: 'emerald', icon: Wallet, pct: 100, href: '/cuentas' },
   ]
 
-  return (
-    <div className="space-y-6">
-      {/* Hero Balance Neto */}
+  const sections = [
+    { id: 'balance', label: 'Balance neto real', node: (
       <div className="bg-gradient-to-br from-emerald-500/20 via-emerald-900/10 to-transparent border border-emerald-500/20 rounded-2xl p-6">
         <div className="flex items-start justify-between mb-4">
           <div>
@@ -68,8 +68,9 @@ export default async function DashboardPage() {
           <ArrowUpRight size={16} /> Importar Estado de Cuenta
         </Link>
       </div>
-
-      {accounts && accounts.length > 0 && (
+    ) },
+    { id: 'cuentas', label: 'Mis cuentas', node: (
+      accounts && accounts.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {accounts.map(a => (
             <Link key={a.id} href="/cuentas" className="flex items-center gap-4 bg-white/5 rounded-2xl p-5 border border-white/5 hover:border-white/10 transition-colors">
@@ -85,9 +86,11 @@ export default async function DashboardPage() {
             </Link>
           ))}
         </div>
-      )}
-
-      {/* 5 Pillars */}
+      ) : (
+        <Link href="/cuentas" className="block bg-white/5 rounded-2xl p-5 border border-dashed border-white/10 text-slate-400 hover:text-emerald-400 text-sm text-center">Agrega tu primera cuenta</Link>
+      )
+    ) },
+    { id: 'resumen', label: 'Ingresos, gastos, deudas y ahorros', node: (
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
         {pillars.map(({ label, value, color, icon: Icon, pct, href }) => (
           <Link key={label} href={href} className="bg-white/5 rounded-2xl p-4 border border-white/5 hover:border-white/10 transition-colors">
@@ -105,10 +108,9 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </div>
-
-      {/* AI Insight + Budget */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white/5 rounded-2xl p-5 border border-white/5">
+    ) },
+    { id: 'consejos', label: 'AI Insights', node: (
+      <div className="bg-white/5 rounded-2xl p-5 border border-white/5">
           <h2 className="text-white font-semibold mb-3 flex items-center gap-2 text-sm">
             <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" /> AI Insights
           </h2>
@@ -123,8 +125,9 @@ export default async function DashboardPage() {
             </p>
           )}
         </div>
-
-        <div className="bg-white/5 rounded-2xl p-5 border border-white/5">
+    ) },
+    { id: 'presupuesto', label: 'Presupuesto del mes', node: (
+      <div className="bg-white/5 rounded-2xl p-5 border border-white/5">
           <h2 className="text-white font-semibold mb-3 text-sm">Presupuesto del Mes</h2>
           {monthIncome === 0 ? (
             <p className="text-slate-500 text-sm">Sin datos aún.</p>
@@ -143,10 +146,9 @@ export default async function DashboardPage() {
             </>
           )}
         </div>
-      </div>
-
-      {/* Goals progress */}
-      {goals && goals.length > 0 && (
+    ) },
+    { id: 'metas', label: 'Progreso de metas', node: (
+      goals && goals.length > 0 ? (
         <div className="bg-white/5 rounded-2xl p-5 border border-white/5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-white font-semibold text-sm">Progreso de Metas</h2>
@@ -169,7 +171,9 @@ export default async function DashboardPage() {
             })}
           </div>
         </div>
-      )}
-    </div>
-  )
+      ) : null
+    ) },
+  ]
+
+  return <DashboardSections sections={sections} initial={user?.user_metadata?.mf_dashboard} />
 }
