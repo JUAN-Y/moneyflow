@@ -4,14 +4,13 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import EditButton from '@/components/EditButton'
+import MovementsTable, { type Movement } from '@/components/MovementsTable'
 import { ALL_CATEGORIES } from '@/lib/categories'
 import { transactionFields } from '@/lib/fields'
 import { isCard, type AccountRow } from '@/lib/accounts'
 import { ArrowLeft } from 'lucide-react'
 
-type Tx = { id: string; merchant: string | null; description: string | null; amount: number; type: string; category: string; date: string; account_id: string | null }
-type Day = { date: string; items: Tx[]; close: number }
+type Tx = Movement
 
 const PAGE = 1000
 const cents = (n: number) => Math.round(n * 100)
@@ -53,13 +52,11 @@ export default function CuentaPage() {
   const inc = items.reduce((s, t) => s + (t.type === 'income' ? signed(t) : 0), 0)
   const out = items.reduce((s, t) => s - (t.type === 'income' ? 0 : signed(t)), 0)
   const opening = total - inc + out
-  const days: Day[] = []
+  const closing = new Map<string, number>()
   let running = opening
   for (const t of items) {
     running += signed(t)
-    const last = days[days.length - 1]
-    if (last?.date === t.date) { last.items.push(t); last.close = running }
-    else days.push({ date: t.date, items: [t], close: running })
+    closing.set(t.date, running)
   }
   const what = isCard(account) ? 'Disponible' : 'Saldo'
   const categories = [...new Set([...ALL_CATEGORIES, ...items.map(t => t.category)])]
@@ -81,26 +78,10 @@ export default function CuentaPage() {
 
       {items.length === 0 ? (
         <p className="bg-white/5 border border-white/5 rounded-2xl p-8 text-center text-slate-500 text-sm">Esta cuenta no tiene movimientos todavía.</p>
-      ) : days.map(d => (
-        <section key={d.date} className="bg-white/5 border border-white/5 rounded-2xl overflow-hidden">
-          <div className="flex flex-wrap justify-between gap-x-4 px-4 py-3 bg-white/5 text-sm">
-            <h2 className="text-white font-medium">{dayLabel(d.date)}</h2>
-            <p className="text-slate-400">{what} al cierre: <span className="text-white font-semibold">{fmt(d.close)}</span></p>
-          </div>
-          <ul className="divide-y divide-white/5">
-            {d.items.map(t => (
-              <li key={t.id} className="flex items-center gap-2 pl-4 pr-2 py-2">
-                <div className="flex-1 min-w-0">
-                  <p className="text-white text-sm truncate">{t.merchant || t.description}</p>
-                  <p className="text-slate-500 text-xs">{t.category}</p>
-                </div>
-                <span className={`text-sm font-semibold flex-shrink-0 ${t.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>{t.type === 'income' ? '+' : ''}{fmt(signed(t))}</span>
-                <EditButton table="transactions" record={t} fields={transactionFields(accounts)} categories={categories} title="Editar movimiento" onSaved={load} onDeleted={load} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      ) : (
+        <MovementsTable items={items} closing={closing} closingLabel={`${what} al cierre del día`} categories={categories} fileName={account.name}
+          fields={[...transactionFields(accounts), ...(items.some(t => 'scope' in t) ? [{ key: 'scope', label: 'Ámbito (por ejemplo, el proyecto)', optional: true }] : [])]} onChanged={load} />
+      )}
     </div>
   )
 }

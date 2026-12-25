@@ -151,3 +151,23 @@ drop trigger if exists transactions_mueven_saldo on public.transactions;
 create trigger transactions_mueven_saldo
   after insert or delete or update of amount, type, account_id on public.transactions
   for each row execute function public.mover_saldo();
+
+-- Ambito de cada movimiento (proyecto o negocio). Los nuevos toman el ultimo que usaste en esa categoria
+alter table public.transactions add column if not exists scope text;
+
+create or replace function public.poner_ambito()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.scope is null then
+    select t.scope into new.scope from public.transactions t
+    where t.user_id = new.user_id and t.category = new.category and t.scope is not null
+    order by t.created_at desc limit 1;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists transactions_ponen_ambito on public.transactions;
+create trigger transactions_ponen_ambito
+  before insert on public.transactions
+  for each row execute function public.poner_ambito();
