@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { TrendingUp, TrendingDown, Wallet, AlertCircle, HandCoins, PiggyBank, ArrowUpRight } from 'lucide-react'
+import { isInternal } from '@/lib/categories'
 import Link from 'next/link'
 
 export default async function DashboardPage() {
@@ -11,15 +12,15 @@ export default async function DashboardPage() {
 
   const [{ data: accounts }, { data: transactions }, { data: debts }, { data: goals }, { data: receivables }] = await Promise.all([
     supabase.from('accounts').select('balance').eq('user_id', user!.id),
-    supabase.from('transactions').select('amount,type').eq('user_id', user!.id).gte('date', `${month}-01`),
+    supabase.from('transactions').select('amount,type,category').eq('user_id', user!.id).gte('date', `${month}-01`),
     supabase.from('debts').select('remaining_amount,total_amount').eq('user_id', user!.id),
     supabase.from('goals').select('current_amount,target_amount,name').eq('user_id', user!.id),
     supabase.from('receivables').select('amount').eq('user_id', user!.id).eq('status', 'pending'),
   ])
 
   const totalBalance = accounts?.reduce((s, a) => s + Number(a.balance), 0) ?? 0
-  const monthIncome = transactions?.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0) ?? 0
-  const monthExpenses = transactions?.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0) ?? 0
+  const monthIncome = transactions?.filter(t => t.type === 'income' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0) ?? 0
+  const monthExpenses = transactions?.filter(t => t.type === 'expense' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0) ?? 0
   const totalDebt = debts?.reduce((s, d) => s + Number(d.remaining_amount), 0) ?? 0
   const totalSavings = goals?.reduce((s, g) => s + Number(g.current_amount), 0) ?? 0
   const totalReceivable = receivables?.reduce((s, r) => s + Number(r.amount), 0) ?? 0

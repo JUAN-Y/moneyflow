@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { EXPENSE_CATEGORIES, isInternal } from '@/lib/categories'
 import { localDate } from '@/lib/dates'
 import { Plus, TrendingDown, Upload } from 'lucide-react'
 
-const CATEGORIES = ['Comida', 'Transporte', 'Entretenimiento', 'Salud', 'Ropa', 'Educación', 'Servicios', 'Otros']
+const CATEGORIES = EXPENSE_CATEGORIES
 const INPUT = 'bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500'
 
 type Expense = { id: string; merchant: string; amount: number; category: string; date: string; payment_method: string }
@@ -26,7 +27,7 @@ export default function GastosPage() {
       .eq('type', 'expense')
       .gte('date', `${localDate().slice(0, 7)}-01`)
       .order('date', { ascending: false })
-      .then(({ data }) => { if (data) setExpenses(data) })
+      .then(({ data }) => { if (data) setExpenses(data.filter(t => !isInternal(t.category))) })
   }, [supabase])
 
   const total = expenses.reduce((s, e) => s + Number(e.amount), 0)

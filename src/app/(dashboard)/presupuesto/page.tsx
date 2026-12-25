@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { EXPENSE_CATEGORIES } from '@/lib/categories'
 import { Plus, Pencil, Check, X, Trash2 } from 'lucide-react'
 
-const CATEGORIES = ['Comida', 'Transporte', 'Entretenimiento', 'Salud', 'Ropa', 'Educación', 'Servicios', 'Vivienda', 'Tecnología', 'Otros']
+const CATEGORIES = [...EXPENSE_CATEGORIES, 'Vivienda', 'Tecnología']
 
 type Budget = { id: string; category: string; limit_amount: number; period: string }
 type Spending = Record<string, number>

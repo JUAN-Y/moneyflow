@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { ALL_CATEGORIES, isInternal } from '@/lib/categories'
 import { Filter, Download } from 'lucide-react'
 
-const CATEGORIES = ['Todas', 'Comida', 'Transporte', 'Entretenimiento', 'Salud', 'Ropa', 'Educación', 'Servicios', 'Salario', 'Freelance', 'Otros']
+const CATEGORIES = ['Todas', ...ALL_CATEGORIES]
 const TYPES = ['Todos', 'income', 'expense']
 
 type Transaction = { id: string; merchant: string; amount: number; type: string; category: string; date: string; payment_method: string; description: string }
@@ -20,7 +21,7 @@ export default function HistorialPage() {
   const supabase = createClient()
 
   useEffect(() => {
-    supabase.from('transactions').select('*').order('date', { ascending: false }).limit(200)
+    supabase.from('transactions').select('*').order('date', { ascending: false }).limit(1000)
       .then(({ data }) => { if (data) { setTransactions(data); setFiltered(data) } })
   }, [])
 
@@ -42,8 +43,8 @@ export default function HistorialPage() {
     a.click()
   }
 
-  const totalIncome = filtered.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0)
-  const totalExpense = filtered.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0)
+  const totalIncome = filtered.filter(t => t.type === 'income' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0)
+  const totalExpense = filtered.filter(t => t.type === 'expense' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0)
 
   return (
     <div className="space-y-4">

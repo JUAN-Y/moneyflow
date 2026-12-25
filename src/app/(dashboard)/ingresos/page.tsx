@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { isInternal } from '@/lib/categories'
 import { Plus, TrendingUp, X } from 'lucide-react'
 
 const CATEGORIES = ['Salario', 'Freelance', 'Bonos', 'Inversiones', 'Alquiler', 'Ventas', 'Otros']
@@ -26,7 +27,7 @@ export default function IngresosPage() {
       .eq('type', 'income')
       .gte('date', `${month}-01`)
       .order('date', { ascending: false })
-      .then(({ data }) => { if (data) setItems(data) })
+      .then(({ data }) => { if (data) setItems(data.filter(t => !isInternal(t.category))) })
   }, [])
 
   const total = items.reduce((s, i) => s + Number(i.amount), 0)

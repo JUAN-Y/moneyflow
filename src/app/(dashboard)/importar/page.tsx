@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { ALL_CATEGORIES } from '@/lib/categories'
 import { applyRules, ruleKey, type Rule } from '@/lib/rules'
 import { Upload, FileText, Image, Plus, Check, X, Clock, List, Layers } from 'lucide-react'
 
-const CATEGORIES = ['Comida', 'Transporte', 'Entretenimiento', 'Salud', 'Ropa', 'Educación', 'Servicios', 'Salario', 'Otros']
+const CATEGORIES = ALL_CATEGORIES
 
 type OcrTx = { date: string; amount: number; type: string; merchant: string; description: string; payment_method: string; category?: string }
 type QueueItem = { file: File; status: 'pending' | 'processing' | 'done' | 'error' | 'waiting'; message?: string }
@@ -47,8 +48,8 @@ export default function ImportarPage() {
   if (editedResults.length > 0) {
     const map = new Map<string, Group>()
     editedResults.forEach((t, i) => {
-      const key = t.merchant.trim().toUpperCase().substring(0, 40)
-      if (!map.has(key)) map.set(key, { merchant: t.merchant, category: t.category || 'Otros', count: 0, totalExpense: 0, totalIncome: 0, indices: [] })
+      const key = ruleKey(t.merchant)
+      if (!map.has(key)) map.set(key, { merchant: key || t.merchant, category: t.category || 'Otros', count: 0, totalExpense: 0, totalIncome: 0, indices: [] })
       const g = map.get(key)!
       g.count++
       g.indices.push(i)
@@ -297,7 +298,7 @@ export default function ImportarPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-white text-sm font-medium truncate">{g.merchant}</p>
                     <p className="text-slate-500 text-xs">
-                      {g.count} transacción{g.count !== 1 ? 'es' : ''}
+                      {g.count} {g.count === 1 ? 'transacción' : 'transacciones'}
                       {g.totalExpense > 0 && <span className="text-red-400 ml-2">-RD$ {g.totalExpense.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>}
                       {g.totalIncome > 0 && <span className="text-emerald-400 ml-2">+RD$ {g.totalIncome.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>}
                     </p>
