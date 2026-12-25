@@ -26,7 +26,7 @@ export default function Topbar() {
   const pathname = usePathname()
   const router = useRouter()
   const supabase = createClient()
-  const title = titles[pathname] ?? 'MoneyFlow'
+  const title = titles[pathname] ?? (pathname.startsWith('/cuentas/') ? 'Movimientos de la cuenta' : 'MoneyFlow')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [userMenu, setUserMenu] = useState(false)

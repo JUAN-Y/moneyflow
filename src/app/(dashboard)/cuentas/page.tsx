@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import EditButton from '@/components/EditButton'
 import { ACCOUNT_FIELDS } from '@/lib/fields'
@@ -53,13 +54,13 @@ export default function CuentasPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {accounts.map(acc => (
-          <div key={acc.id} className="bg-white/5 border border-white/5 rounded-2xl p-5">
+          <div key={acc.id} className="relative bg-white/5 border border-white/5 hover:border-emerald-500/40 rounded-2xl p-5 transition-colors">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center">
                 {isCard(acc) ? <CreditCard size={18} className="text-blue-400" /> : acc.type === 'cash' ? <Wallet size={18} className="text-emerald-400" /> : <Landmark size={18} className="text-emerald-400" />}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-white text-sm font-medium truncate">{acc.name}</p>
+                <Link href={`/cuentas/${acc.id}`} className="block text-white text-sm font-medium truncate after:absolute after:inset-0 after:rounded-2xl">{acc.name}</Link>
                 <p className="text-slate-500 text-xs">{acc.bank}</p>
               </div>
               <EditButton table="accounts" record={acc} fields={ACCOUNT_FIELDS} title="Editar cuenta"
@@ -68,6 +69,7 @@ export default function CuentasPage() {
             </div>
             <p className="text-white text-xl font-bold">RD$ {Number(acc.balance).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</p>
             <p className="text-slate-500 text-xs mt-1">{isCard(acc) ? 'Crédito disponible, no se suma al total' : 'Balance disponible'}</p>
+            <p className="mt-3 text-emerald-400 text-sm">Ver movimientos</p>
           </div>
         ))}
 

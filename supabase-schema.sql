@@ -132,3 +132,22 @@ $$ language plpgsql security definer;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
+
+-- El monto de cada cuenta se mueve solo al agregar, editar o eliminar un movimiento
+create or replace function public.mover_saldo()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op in ('UPDATE', 'DELETE') and old.account_id is not null then
+    update public.accounts set balance = balance - case when old.type = 'income' then old.amount else -old.amount end where id = old.account_id;
+  end if;
+  if tg_op in ('UPDATE', 'INSERT') and new.account_id is not null then
+    update public.accounts set balance = balance + case when new.type = 'income' then new.amount else -new.amount end where id = new.account_id;
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists transactions_mueven_saldo on public.transactions;
+create trigger transactions_mueven_saldo
+  after insert or delete or update of amount, type, account_id on public.transactions
+  for each row execute function public.mover_saldo();

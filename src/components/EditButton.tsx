@@ -36,7 +36,7 @@ export default function EditButton(props: Props) {
   return (
     <>
       <button type="button" aria-label={`Editar ${props.record.name ?? props.record.merchant ?? props.record.debtor_name ?? ''}`} onClick={() => setOpen(true)}
-        className="p-2 text-slate-500 hover:text-white transition-colors flex-shrink-0">
+        className="relative z-10 p-2 text-slate-500 hover:text-white transition-colors flex-shrink-0">
         <Pencil size={16} />
       </button>
       {open && <Editor {...props} onClose={() => setOpen(false)} />}

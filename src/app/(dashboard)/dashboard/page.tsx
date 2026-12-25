@@ -73,7 +73,7 @@ export default async function DashboardPage() {
       accounts && accounts.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {accounts.map(a => (
-            <Link key={a.id} href="/cuentas" className="flex items-center gap-4 bg-white/5 rounded-2xl p-5 border border-white/5 hover:border-white/10 transition-colors">
+            <Link key={a.id} href={`/cuentas/${a.id}`} className="flex items-center gap-4 bg-white/5 rounded-2xl p-5 border border-white/5 hover:border-white/10 transition-colors">
               {isCard(a) ? <CreditCard size={24} className="text-blue-400 flex-shrink-0" /> : <Landmark size={24} className="text-emerald-400 flex-shrink-0" />}
               <div className="flex-1 min-w-0">
                 <p className="text-white text-sm font-medium truncate">{a.name}</p>
