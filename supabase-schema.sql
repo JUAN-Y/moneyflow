@@ -20,7 +20,7 @@ create table accounts (
   name text not null,
   bank text not null,
   balance numeric(12,2) default 0,
-  type text check (type in ('checking','savings','cash')) default 'checking',
+  type text check (type in ('checking','savings','cash','credit_card')) default 'checking',
   created_at timestamp with time zone default now()
 );
 

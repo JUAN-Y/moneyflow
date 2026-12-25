@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { isCard, isCardLine } from '@/lib/accounts'
 import { ALL_CATEGORIES } from '@/lib/categories'
 import { applyRules, ruleKey, type Rule } from '@/lib/rules'
 import { Upload, FileText, Image, Plus, Check, X, Clock, List, Layers } from 'lucide-react'
@@ -153,7 +154,13 @@ export default function ImportarPage() {
   async function saveAll() {
     setSaveError('')
     const { data: { user } } = await supabase.auth.getUser()
+    // Marca cada movimiento con su cuenta si solo hay una de ese tipo; si hay varias, queda sin asignar
+    const { data: accs } = await supabase.from('accounts').select('id,type')
+    const cards = (accs ?? []).filter(isCard)
+    const banks = (accs ?? []).filter(a => !isCard(a) && a.type !== 'cash')
+    const accountFor = (d: string) => { const l = isCardLine(d) ? cards : banks; return l.length === 1 ? l[0].id : null }
     const rows = editedResults.map(t => ({
+      account_id: accountFor(t.description),
       user_id: user?.id,
       amount: t.amount,
       type: t.type,

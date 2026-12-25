@@ -4,7 +4,7 @@ export type Account = {
   name: string
   bank: string
   balance: number
-  type: 'checking' | 'savings' | 'cash'
+  type: 'checking' | 'savings' | 'cash' | 'credit_card'
   created_at: string
 }
 

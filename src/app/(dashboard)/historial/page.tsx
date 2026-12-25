@@ -8,12 +8,13 @@ import { Filter, Download } from 'lucide-react'
 const CATEGORIES = ['Todas', ...ALL_CATEGORIES]
 const TYPES = ['Todos', 'income', 'expense']
 
-type Transaction = { id: string; merchant: string; amount: number; type: string; category: string; date: string; payment_method: string; description: string }
+type Transaction = { id: string; merchant: string; amount: number; type: string; category: string; date: string; payment_method: string; description: string; accounts: { name: string } | null }
 
 export default function HistorialPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [filtered, setFiltered] = useState<Transaction[]>([])
   const [catFilter, setCatFilter] = useState('Todas')
+  const [accFilter, setAccFilter] = useState('Todas')
   const [typeFilter, setTypeFilter] = useState('Todos')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -21,7 +22,7 @@ export default function HistorialPage() {
   const supabase = createClient()
 
   useEffect(() => {
-    supabase.from('transactions').select('*').order('date', { ascending: false }).limit(1000)
+    supabase.from('transactions').select('*, accounts(name)').order('date', { ascending: false }).limit(1000)
       .then(({ data }) => { if (data) { setTransactions(data); setFiltered(data) } })
   }, [])
 
@@ -29,14 +30,15 @@ export default function HistorialPage() {
     let r = [...transactions]
     if (catFilter !== 'Todas') r = r.filter(t => t.category === catFilter)
     if (typeFilter !== 'Todos') r = r.filter(t => t.type === typeFilter)
+    if (accFilter !== 'Todas') r = r.filter(t => (t.accounts?.name ?? 'Sin cuenta') === accFilter)
     if (dateFrom) r = r.filter(t => t.date >= dateFrom)
     if (dateTo) r = r.filter(t => t.date <= dateTo)
     setFiltered(r)
-  }, [catFilter, typeFilter, dateFrom, dateTo, transactions])
+  }, [catFilter, accFilter, typeFilter, dateFrom, dateTo, transactions])
 
   function exportCSV() {
-    const rows = [['Fecha', 'Descripción', 'Categoría', 'Tipo', 'Método', 'Monto'], ...filtered.map(t => [t.date, t.merchant || t.description, t.category, t.type, t.payment_method, t.amount])]
-    const csv = rows.map(r => r.join(',')).join('\n')
+    const rows = [['Fecha', 'Descripción', 'Categoría', 'Cuenta', 'Tipo', 'Método', 'Monto'], ...filtered.map(t => [t.date, t.merchant || t.description, t.category, t.accounts?.name ?? '', t.type, t.payment_method, t.amount])]
+    const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
     const a = document.createElement('a')
     a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv)
     a.download = `moneyflow-historial-${new Date().toISOString().split('T')[0]}.csv`
@@ -75,12 +77,19 @@ export default function HistorialPage() {
       </div>
 
       {showFilters && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-white/5 border border-white/5 rounded-xl">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 bg-white/5 border border-white/5 rounded-xl">
           <div>
             <label className="text-slate-500 text-xs mb-1 block">Categoría</label>
             <select value={catFilter} onChange={e => setCatFilter(e.target.value)}
               className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500">
               {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-slate-500 text-xs mb-1 block">Cuenta</label>
+            <select value={accFilter} onChange={e => setAccFilter(e.target.value)}
+              className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+              {['Todas', ...new Set(transactions.map(t => t.accounts?.name ?? 'Sin cuenta'))].map(n => <option key={n}>{n}</option>)}
             </select>
           </div>
           <div>
@@ -119,7 +128,7 @@ export default function HistorialPage() {
                   <div className={`w-2 h-2 rounded-full flex-shrink-0 ${t.type === 'income' ? 'bg-emerald-400' : 'bg-red-400'}`} />
                   <div>
                     <p className="text-white text-sm font-medium">{t.merchant || t.description}</p>
-                    <p className="text-slate-500 text-xs">{t.date} · {t.category} · {t.payment_method}</p>
+                    <p className="text-slate-500 text-xs">{t.date} · {t.category} · {t.accounts?.name ?? 'Sin cuenta'}</p>
                   </div>
                 </div>
                 <span className={`text-sm font-semibold ${t.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>

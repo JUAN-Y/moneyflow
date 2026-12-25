@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
-import { TrendingUp, TrendingDown, Wallet, AlertCircle, HandCoins, PiggyBank, ArrowUpRight } from 'lucide-react'
+import { TrendingUp, TrendingDown, Wallet, Landmark, CreditCard, AlertCircle, HandCoins, PiggyBank, ArrowUpRight } from 'lucide-react'
+import { isCard } from '@/lib/accounts'
 import { isInternal } from '@/lib/categories'
 import Link from 'next/link'
 
@@ -11,14 +12,15 @@ export default async function DashboardPage() {
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 
   const [{ data: accounts }, { data: transactions }, { data: debts }, { data: goals }, { data: receivables }] = await Promise.all([
-    supabase.from('accounts').select('balance').eq('user_id', user!.id),
+    supabase.from('accounts').select('id,name,bank,balance,type').eq('user_id', user!.id).order('created_at'),
     supabase.from('transactions').select('amount,type,category').eq('user_id', user!.id).gte('date', `${month}-01`),
     supabase.from('debts').select('remaining_amount,total_amount').eq('user_id', user!.id),
     supabase.from('goals').select('current_amount,target_amount,name').eq('user_id', user!.id),
     supabase.from('receivables').select('amount').eq('user_id', user!.id).eq('status', 'pending'),
   ])
 
-  const totalBalance = accounts?.reduce((s, a) => s + Number(a.balance), 0) ?? 0
+  // Lo disponible en una tarjeta es crédito, no dinero propio: se muestra, pero no se suma
+  const totalBalance = accounts?.filter(a => !isCard(a)).reduce((s, a) => s + Number(a.balance), 0) ?? 0
   const monthIncome = transactions?.filter(t => t.type === 'income' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0) ?? 0
   const monthExpenses = transactions?.filter(t => t.type === 'expense' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0) ?? 0
   const totalDebt = debts?.reduce((s, d) => s + Number(d.remaining_amount), 0) ?? 0
@@ -66,6 +68,24 @@ export default async function DashboardPage() {
           <ArrowUpRight size={16} /> Importar Estado de Cuenta
         </Link>
       </div>
+
+      {accounts && accounts.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {accounts.map(a => (
+            <Link key={a.id} href="/cuentas" className="flex items-center gap-4 bg-white/5 rounded-2xl p-5 border border-white/5 hover:border-white/10 transition-colors">
+              {isCard(a) ? <CreditCard size={24} className="text-blue-400 flex-shrink-0" /> : <Landmark size={24} className="text-emerald-400 flex-shrink-0" />}
+              <div className="flex-1 min-w-0">
+                <p className="text-white text-sm font-medium truncate">{a.name}</p>
+                <p className="text-slate-500 text-xs">{a.bank}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-white text-xl font-bold">{fmt(Number(a.balance))}</p>
+                <p className="text-slate-500 text-xs">{isCard(a) ? 'Crédito disponible' : 'Balance disponible'}</p>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {/* 5 Pillars */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">

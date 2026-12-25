@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Plus, Landmark, Wallet } from 'lucide-react'
+import { isCard } from '@/lib/accounts'
+import { Plus, Landmark, Wallet, CreditCard, Pencil } from 'lucide-react'
 
 type Account = { id: string; name: string; bank: string; balance: number; type: string }
 
@@ -14,6 +15,9 @@ export default function CuentasPage() {
   const [balance, setBalance] = useState('')
   const [type, setType] = useState('checking')
   const [saving, setSaving] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
+  const [editValue, setEditValue] = useState('')
+  const [error, setError] = useState('')
   const supabase = createClient()
 
   useEffect(() => {
@@ -22,7 +26,16 @@ export default function CuentasPage() {
     })
   }, [])
 
-  const total = accounts.reduce((s, a) => s + Number(a.balance), 0)
+  const total = accounts.filter(a => !isCard(a)).reduce((s, a) => s + Number(a.balance), 0)
+
+  async function saveBalance(e: React.FormEvent, id: string) {
+    e.preventDefault()
+    setError('')
+    const { error } = await supabase.from('accounts').update({ balance: parseFloat(editValue) }).eq('id', id)
+    if (error) { setError('No se pudo actualizar el monto.'); return }
+    setAccounts(prev => prev.map(a => a.id === id ? { ...a, balance: parseFloat(editValue) } : a))
+    setEditId(null)
+  }
 
   async function addAccount(e: React.FormEvent) {
     e.preventDefault()
@@ -43,19 +56,33 @@ export default function CuentasPage() {
         <p className="text-emerald-400 text-sm mt-1">{accounts.length} cuenta{accounts.length !== 1 ? 's' : ''}</p>
       </div>
 
+      {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {accounts.map(acc => (
           <div key={acc.id} className="bg-white/5 border border-white/5 rounded-2xl p-5">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center">
-                {acc.type === 'cash' ? <Wallet size={18} className="text-emerald-400" /> : <Landmark size={18} className="text-emerald-400" />}
+                {isCard(acc) ? <CreditCard size={18} className="text-blue-400" /> : acc.type === 'cash' ? <Wallet size={18} className="text-emerald-400" /> : <Landmark size={18} className="text-emerald-400" />}
               </div>
               <div>
                 <p className="text-white text-sm font-medium">{acc.name}</p>
                 <p className="text-slate-500 text-xs">{acc.bank}</p>
               </div>
             </div>
-            <p className="text-white text-xl font-bold">RD$ {Number(acc.balance).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</p>
+            {editId === acc.id ? (
+              <form onSubmit={e => saveBalance(e, acc.id)} className="flex gap-2">
+                <input aria-label="Monto actual en RD$" type="number" step="0.01" required autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
+                  className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+                <button className="bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg px-3 text-sm">Guardar</button>
+              </form>
+            ) : (
+              <div className="flex items-center justify-between">
+                <p className="text-white text-xl font-bold">RD$ {Number(acc.balance).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</p>
+                <button aria-label={`Actualizar monto de ${acc.name}`} onClick={() => { setEditId(acc.id); setEditValue(String(acc.balance)) }} className="p-2 text-slate-500 hover:text-white"><Pencil size={16} /></button>
+              </div>
+            )}
+            <p className="text-slate-500 text-xs mt-1">{isCard(acc) ? 'Crédito disponible, no se suma al total' : 'Balance disponible'}</p>
           </div>
         ))}
 
@@ -75,13 +102,14 @@ export default function CuentasPage() {
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500" />
               <input value={bank} onChange={e => setBank(e.target.value)} required placeholder="Banco (ej: Banco Popular)"
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500" />
-              <input type="number" value={balance} onChange={e => setBalance(e.target.value)} required placeholder="Balance actual en RD$"
+              <input type="number" step="0.01" value={balance} onChange={e => setBalance(e.target.value)} required placeholder="Balance actual en RD$"
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500" />
               <select value={type} onChange={e => setType(e.target.value)}
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
                 <option value="checking">Cuenta Corriente</option>
                 <option value="savings">Cuenta de Ahorros</option>
                 <option value="cash">Efectivo</option>
+                <option value="credit_card">Tarjeta de crédito (disponible)</option>
               </select>
               <div className="flex gap-2 pt-1">
                 <button type="button" onClick={() => setShowForm(false)}
