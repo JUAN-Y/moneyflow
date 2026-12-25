@@ -97,14 +97,15 @@ function guessCategory(desc: string): string {
 function parseTxSegment(dateStr: string, segment: string): Tx | null {
   // segment: "DESCRIPTION -AMOUNT BALANCE" or "DESCRIPTION AMOUNT BALANCE"
   // The last one or two numbers are balance/amount, we want the FIRST signed amount
-  const s = segment.trim()
+  const s = segment.replace(/\s+/g, ' ').trim()
   // Match: description then signed amount (with optional balance after)
   // e.g. "COBRO IMP DGII 0.15%_TRANS TUB -1.80 44,975.57"
   // e.g. "TRANSFERENCIA DE JEAN CARLOS GOMEZ PAULINO 12,500.00 0.00"
-  const m = s.match(/^(.+?)\s+(-?[\d,]+\.\d{2})(?:\s+-?[\d,]+\.\d{2})*$/)
+  // Si el PDF no trae descripción, el primer número sigue siendo el monto (no el balance)
+  const m = s.match(/^(?:(.*?)\s+)??(-?[\d,]+\.\d{2})(?:\s+-?[\d,]+\.\d{2})*$/)
   if (!m) return null
 
-  const rawDesc = m[1].trim()
+  const rawDesc = m[1]?.trim() || 'Sin descripción'
   // Skip pure header tokens
   if (/^(fecha|balance|saldo|debito|credito|referencia)$/i.test(rawDesc)) return null
   if (rawDesc.length < 2) return null

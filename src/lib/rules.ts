@@ -5,6 +5,7 @@ export type Rule = { keyword: string; category: string }
 export function ruleKey(merchant: string): string {
   return merchant
     .toUpperCase()
+    .replace(/\s+/g, ' ')
     .replace(/^\d{1,6}\s+/, '')
     .replace(/^DLO\*/, '')
     .replace(/\s*(SANTO DOMINGO|STO DGO|DISTRITO NACI).*$/, '')
@@ -17,7 +18,7 @@ export function applyRules<T extends { merchant: string; description: string; ca
   // La palabra clave más larga es la más específica
   const sorted = [...rules].sort((a, b) => b.keyword.length - a.keyword.length)
   return txs.map(t => {
-    const text = (t.description || t.merchant).toUpperCase()
+    const text = (t.description || t.merchant).toUpperCase().replace(/\s+/g, ' ')
     const key = ruleKey(t.merchant || t.description)
     const rule = sorted.find(r => key === r.keyword) ?? sorted.find(r => text.includes(r.keyword))
     return rule ? { ...t, category: rule.category } : t
