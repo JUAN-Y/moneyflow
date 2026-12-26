@@ -6,14 +6,14 @@ import { useState, useRef, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 
 const titles: Record<string, string> = {
-  '/dashboard': 'Dashboard', '/cuentas': 'Cuentas', '/ingresos': 'Ingresos',
+  '/dashboard': 'Dashboard', '/cuentas': 'Cuentas', '/cuentas/categorias': 'Categorías', '/ingresos': 'Ingresos',
   '/gastos': 'Gastos', '/prestamos': 'Préstamos', '/deudas': 'Deudas',
   '/por-cobrar': 'Por cobrar', '/presupuesto': 'Presupuesto', '/metas': 'Metas', '/historial': 'Historial',
   '/importar': 'Importar', '/moneyflow-ai': 'MoneyFlow AI', '/ajustes': 'Ajustes',
 }
 
 const PAGES = [
-  { label: 'Dashboard', href: '/dashboard' }, { label: 'Cuentas', href: '/cuentas' },
+  { label: 'Dashboard', href: '/dashboard' }, { label: 'Cuentas', href: '/cuentas' }, { label: 'Categorías', href: '/cuentas/categorias' },
   { label: 'Ingresos', href: '/ingresos' }, { label: 'Gastos', href: '/gastos' },
   { label: 'Préstamos', href: '/prestamos' }, { label: 'Deudas', href: '/deudas' },
   { label: 'Por cobrar', href: '/por-cobrar' },

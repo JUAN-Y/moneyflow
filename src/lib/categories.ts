@@ -18,3 +18,22 @@ export function categoryKey(name: string): string {
 }
 export const findCategory = (name: string, all: string[]) => all.find(c => categoryKey(c) === categoryKey(name))
 export const mergeCategories = (...lists: string[][]) => [...new Set(lists.flat().filter(Boolean))]
+
+/** La app las necesita: no se renombran ni se eliminan. */
+export const FIXED_CATEGORIES = ['Sin clasificar', 'Otros', ...INTERNAL_CATEGORIES]
+
+/** Lo que el usuario cambió en su lista; se guarda en su perfil. */
+export type CategoryPrefs = { custom: string[]; hidden: string[] }
+export const readPrefs = (meta?: Record<string, unknown>): CategoryPrefs => ({
+  custom: (meta?.mf_categories as string[]) ?? [], hidden: (meta?.mf_categories_hidden as string[]) ?? [],
+})
+export const writePrefs = (p: CategoryPrefs) => ({ mf_categories: p.custom, mf_categories_hidden: p.hidden })
+export const activeCategories = (p: CategoryPrefs, used: string[] = []) =>
+  mergeCategories([...ALL_CATEGORIES, ...p.custom].filter(c => !p.hidden.includes(c)), used).sort((a, b) => a.localeCompare(b, 'es'))
+export function addToPrefs(p: CategoryPrefs, name: string): CategoryPrefs {
+  const hidden = p.hidden.filter(c => c !== name)
+  return { hidden, custom: ALL_CATEGORIES.includes(name) || p.custom.includes(name) ? p.custom : [...p.custom, name] }
+}
+export function dropFromPrefs(p: CategoryPrefs, name: string): CategoryPrefs {
+  return { custom: p.custom.filter(c => c !== name), hidden: ALL_CATEGORIES.includes(name) ? mergeCategories(p.hidden, [name]) : p.hidden }
+}

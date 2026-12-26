@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import {
   LayoutDashboard, Landmark, TrendingUp, CreditCard,
   HandCoins, Wallet, PiggyBank, Target, History,
-  Bot, Settings, HandHeart, ChevronLeft, Upload
+  Bot, Settings, HandHeart, ChevronLeft, ChevronDown, Tags, Upload
 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -28,6 +28,9 @@ const navItems = [
 export default function Sidebar() {
   const pathname = usePathname()
   const [collapsed, setCollapsed] = useState(false)
+  const inAccounts = pathname.startsWith('/cuentas')
+  const [accountsOpen, setAccountsOpen] = useState(inAccounts)
+  const onCategories = pathname === '/cuentas/categorias'
 
   return (
     <aside className={`relative flex flex-col bg-[#0f1923] border-r border-white/5 transition-all duration-300 ${collapsed ? 'w-16' : 'w-64'}`}>
@@ -43,8 +46,8 @@ export default function Sidebar() {
 
       <nav className="flex-1 py-4 space-y-0.5 px-2 overflow-y-auto">
         {navItems.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || pathname.startsWith(href + '/')
-          return (
+          const active = (pathname === href || pathname.startsWith(href + '/')) && !(href === '/cuentas' && onCategories)
+          const link = (
             <Link key={href} href={href}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
                 active ? 'bg-emerald-500/10 text-emerald-400 font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white'
@@ -52,6 +55,25 @@ export default function Sidebar() {
               <Icon size={18} className="flex-shrink-0" />
               {!collapsed && <span>{label}</span>}
             </Link>
+          )
+          if (href !== '/cuentas') return link
+          return (
+            <div key={href}>
+              <div className="relative">
+                {link}
+                {!collapsed && (
+                  <button type="button" aria-label="Desplegar Cuentas" aria-expanded={accountsOpen} onClick={() => setAccountsOpen(!accountsOpen)}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-slate-500 hover:text-white">
+                    <ChevronDown size={16} className={`transition-transform ${accountsOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
+              </div>
+              {accountsOpen && !collapsed && (
+                <Link href="/cuentas/categorias" className={`flex items-center gap-3 ml-6 mt-0.5 px-3 py-2 rounded-lg text-sm transition-colors ${onCategories ? 'bg-emerald-500/10 text-emerald-400 font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
+                  <Tags size={16} className="flex-shrink-0" /> Categorías
+                </Link>
+              )}
+            </div>
           )
         })}
       </nav>
