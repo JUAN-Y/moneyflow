@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import EditButton from '@/components/EditButton'
 import { transactionFields } from '@/lib/fields'
-import { ALL_CATEGORIES, isInternal } from '@/lib/categories'
+import { isInternal } from '@/lib/categories'
+import { useCategories } from '@/lib/useCategories'
 import { Filter, Download } from 'lucide-react'
 
 const TYPES = ['Todos', 'income', 'expense']
@@ -48,8 +49,7 @@ export default function HistorialPage() {
     a.click()
   }
 
-  // Las de siempre más las que el usuario haya escrito
-  const own = [...new Set([...ALL_CATEGORIES, ...transactions.map(t => t.category)])]
+  const { categories: own, createCategory } = useCategories(transactions.map(t => t.category))
   const categories = ['Todas', ...own]
   const totalIncome = filtered.filter(t => t.type === 'income' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0)
   const totalExpense = filtered.filter(t => t.type === 'expense' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0)
@@ -141,7 +141,7 @@ export default function HistorialPage() {
                   <span className={`text-sm font-semibold ${t.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>
                     {t.type === 'income' ? '+' : '-'}RD$ {Number(t.amount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
                   </span>
-                  <EditButton table="transactions" record={t} fields={transactionFields(accounts)} categories={own} title="Editar movimiento" select="*, accounts(name)"
+                  <EditButton table="transactions" record={t} fields={transactionFields(accounts)} categories={own} onCreateCategory={createCategory} title="Editar movimiento" select="*, accounts(name)"
                     onSaved={r => setTransactions(prev => prev.map(x => x.id === r.id ? r : x))} onDeleted={id => setTransactions(prev => prev.filter(x => x.id !== id))} />
                 </div>
               </div>

@@ -3,11 +3,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { isCard, isCardLine } from '@/lib/accounts'
-import { ALL_CATEGORIES } from '@/lib/categories'
+import CategorySelect from '@/components/CategorySelect'
+import { useCategories } from '@/lib/useCategories'
 import { applyRules, ruleKey, type Rule } from '@/lib/rules'
 import { Upload, FileText, Image, Plus, Check, X, Clock, List, Layers } from 'lucide-react'
 
-const CATEGORIES = ALL_CATEGORIES
 
 type OcrTx = { date: string; amount: number; type: string; merchant: string; description: string; payment_method: string; category?: string }
 type QueueItem = { file: File; status: 'pending' | 'processing' | 'done' | 'error' | 'waiting'; message?: string }
@@ -40,6 +40,7 @@ export default function ImportarPage() {
   const [viewMode, setViewMode] = useState<'grouped' | 'list'>('grouped')
   const supabase = createClient()
   const [saveError, setSaveError] = useState('')
+  const { categories, createCategory } = useCategories(editedResults.map(t => t.category || 'Otros'))
   const newRules = useRef(new Map<string, string>())
   const countdown = useCountdown(retryAt)
 
@@ -310,13 +311,8 @@ export default function ImportarPage() {
                       {g.totalIncome > 0 && <span className="text-emerald-400 ml-2">+RD$ {g.totalIncome.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>}
                     </p>
                   </div>
-                  <select
-                    value={g.category}
-                    onChange={e => { updateGroupCategory(g.indices, e.target.value); g.category = e.target.value }}
-                    className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-300 focus:outline-none flex-shrink-0"
-                  >
-                    {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <CategorySelect label={`Categoría de ${g.merchant}`} value={g.category} categories={categories} onCreate={createCategory} onChange={c => updateGroupCategory(g.indices, c)}
+                    className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-300 focus:outline-none flex-shrink-0" />
                 </div>
               ))}
             </div>
@@ -328,10 +324,8 @@ export default function ImportarPage() {
                     <p className="text-white text-sm truncate">{t.merchant || t.description}</p>
                     <p className="text-slate-500 text-xs">{t.date} · {t.payment_method}</p>
                   </div>
-                  <select value={t.category || 'Otros'} onChange={e => updateCategory(i, e.target.value)}
-                    className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-300 focus:outline-none flex-shrink-0">
-                    {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <CategorySelect label={`Categoría de ${t.merchant || t.description}`} value={t.category || 'Otros'} categories={categories} onCreate={createCategory} onChange={c => updateCategory(i, c)}
+                    className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-300 focus:outline-none flex-shrink-0" />
                   <span className={`text-sm font-semibold flex-shrink-0 w-28 text-right ${t.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>
                     {t.type === 'income' ? '+' : '-'}RD$ {t.amount.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
                   </span>

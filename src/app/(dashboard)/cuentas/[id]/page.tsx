@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import MovementsTable, { type Movement } from '@/components/MovementsTable'
-import { ALL_CATEGORIES } from '@/lib/categories'
+import { useCategories } from '@/lib/useCategories'
 import { transactionFields } from '@/lib/fields'
 import { isCard, type AccountRow } from '@/lib/accounts'
 import { ArrowLeft } from 'lucide-react'
@@ -24,6 +24,7 @@ export default function CuentaPage() {
   const [items, setItems] = useState<Tx[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [supabase] = useState(createClient)
+  const { categories, createCategory } = useCategories(items.map(t => t.category))
 
   const load = useCallback(async () => {
     const acc = await supabase.from('accounts').select('id,name,bank,balance,type').order('created_at')
@@ -59,7 +60,6 @@ export default function CuentaPage() {
     closing.set(t.date, running)
   }
   const what = isCard(account) ? 'Disponible' : 'Saldo'
-  const categories = [...new Set([...ALL_CATEGORIES, ...items.map(t => t.category)])]
 
   return (
     <div className="space-y-6">
@@ -79,7 +79,7 @@ export default function CuentaPage() {
       {items.length === 0 ? (
         <p className="bg-white/5 border border-white/5 rounded-2xl p-8 text-center text-slate-500 text-sm">Esta cuenta no tiene movimientos todavía.</p>
       ) : (
-        <MovementsTable items={items} closing={closing} closingLabel={`${what} al cierre del día`} categories={categories} fileName={account.name}
+        <MovementsTable items={items} closing={closing} closingLabel={`${what} al cierre del día`} categories={categories} onCreateCategory={createCategory} fileName={account.name}
           fields={[...transactionFields(accounts), ...(items.some(t => 'scope' in t) ? [{ key: 'scope', label: 'Ámbito (por ejemplo, el proyecto)', optional: true }] : [])]} onChanged={load} />
       )}
     </div>

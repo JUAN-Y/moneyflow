@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import CategorySelect from '@/components/CategorySelect'
+import type { CreateCategory } from '@/lib/useCategories'
 import { createClient } from '@/lib/supabase/client'
 import { Pencil, Trash2, X } from 'lucide-react'
 
@@ -22,6 +24,7 @@ type Props = {
   title: string
   select?: string
   categories?: string[]
+  onCreateCategory?: CreateCategory
   deleteNote?: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onSaved: (row: any) => void
@@ -44,7 +47,7 @@ export default function EditButton(props: Props) {
   )
 }
 
-function Editor({ table, record, fields, title, select = '*', categories = [], deleteNote, onSaved, onDeleted, onClose }: Props & { onClose: () => void }) {
+function Editor({ table, record, fields, title, select = '*', categories = [], onCreateCategory, deleteNote, onSaved, onDeleted, onClose }: Props & { onClose: () => void }) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map(f => [f.key, String(record[f.key] ?? '')])))
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -89,14 +92,14 @@ function Editor({ table, record, fields, title, select = '*', categories = [], d
                 <select value={values[f.key]} onChange={e => setValues({ ...values, [f.key]: e.target.value })} className={`${INPUT} mt-1`}>
                   {f.options?.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
+              ) : f.type === 'category' && onCreateCategory ? (
+                <CategorySelect label={f.label} value={values[f.key]} categories={categories} onCreate={onCreateCategory} onChange={v => setValues({ ...values, [f.key]: v })} className={`${INPUT} mt-1`} />
               ) : (
                 <input autoFocus={i === 0} required={!f.optional} value={values[f.key]} onChange={e => setValues({ ...values, [f.key]: e.target.value })}
-                  type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} step={f.type === 'number' ? '0.01' : undefined}
-                  list={f.type === 'category' ? 'mf-categorias' : undefined} className={`${INPUT} mt-1`} />
+                  type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} step={f.type === 'number' ? '0.01' : undefined} className={`${INPUT} mt-1`} />
               )}
             </label>
           ))}
-          <datalist id="mf-categorias">{categories.map(c => <option key={c} value={c} />)}</datalist>
           {confirming && <p className="text-yellow-400 text-xs">{deleteNote ?? 'Esto no se puede deshacer.'} Toca otra vez para eliminar.</p>}
           {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
           <div className="flex gap-2 pt-1">

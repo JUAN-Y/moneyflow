@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { EXPENSE_CATEGORIES } from '@/lib/categories'
+import CategorySelect from '@/components/CategorySelect'
+import { useCategories } from '@/lib/useCategories'
 import { Plus, Pencil, Check, X, Trash2 } from 'lucide-react'
 
-const CATEGORIES = [...EXPENSE_CATEGORIES, 'Vivienda', 'Tecnología']
 
 type Budget = { id: string; category: string; limit_amount: number; period: string }
 type Spending = Record<string, number>
@@ -21,6 +21,7 @@ export default function PresupuestoPage() {
   const [limit, setLimit] = useState('')
   const [period, setPeriod] = useState<'monthly' | 'weekly' | 'daily'>('monthly')
   const supabase = createClient()
+  const { categories, createCategory } = useCategories([...budgets.map(b => b.category), ...Object.keys(spending)])
 
   useEffect(() => {
     const now = new Date()
@@ -128,10 +129,8 @@ export default function PresupuestoPage() {
               <button onClick={() => setShowForm(false)} className="text-slate-500 hover:text-white"><X size={18} /></button>
             </div>
             <form onSubmit={addBudget} className="space-y-3">
-              <select value={category} onChange={e => setCategory(e.target.value)}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
-                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
+              <CategorySelect label="Categoría" value={category} categories={categories} onCreate={createCategory} onChange={setCategory}
+                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500" />
               <input type="number" value={limit} onChange={e => setLimit(e.target.value)} required placeholder="Límite (RD$)"
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500" />
               <select value={period} onChange={e => setPeriod(e.target.value as 'monthly' | 'weekly' | 'daily')}

@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import CategorySelect from '@/components/CategorySelect'
+import type { CreateCategory } from '@/lib/useCategories'
 import EditButton, { type Field } from '@/components/EditButton'
 import { ArrowDown, ArrowUp, ChevronDown, Download, Search, X } from 'lucide-react'
 
@@ -13,10 +15,15 @@ type SortKey = 'date' | 'merchant' | 'category' | 'scope' | 'in' | 'out'
 type Props = {
   items: Movement[]
   /** Saldo de la cuenta al terminar cada día, en centavos */
-  closing: Map<string, number>
-  closingLabel: string
+  closing?: Map<string, number>
+  closingLabel?: string
+  /** Con cuentas, muestra a cuál pertenece cada movimiento */
+  accounts?: { id: string; name: string }[]
+  /** Sin barra de filtros ni totales, para usarla dentro de un grupo */
+  simple?: boolean
   fields: Field[]
   categories: string[]
+  onCreateCategory: CreateCategory
   fileName: string
   onChanged: () => void
 }
@@ -49,7 +56,7 @@ function CheckFilter({ label, options, picked, onChange }: { label: string; opti
   )
 }
 
-export default function MovementsTable({ items, closing, closingLabel, fields, categories, fileName, onChanged }: Props) {
+export default function MovementsTable({ items, closing, closingLabel = '', accounts, simple, fields, categories, onCreateCategory, fileName, onChanged }: Props) {
   const [query, setQuery] = useState('')
   const [cats, setCats] = useState<string[]>([])
   const [scopes, setScopes] = useState<string[]>([])
@@ -79,6 +86,9 @@ export default function MovementsTable({ items, closing, closingLabel, fields, c
       && (!cats.length || cats.includes(t.category)) && (!scopes.length || scopes.includes(scopeOf(t)))
       && (!kind || t.type === kind) && (!from || t.date >= from) && (!to || t.date <= to)
   })
+  const accountOf = (t: Movement) => accounts?.find(a => a.id === t.account_id)?.name ?? 'Sin cuenta'
+  const showIn = !simple || rows.some(t => t.type === 'income')
+  const showOut = !simple || rows.some(t => t.type !== 'income')
   const inOf = (t: Movement) => t.type === 'income' ? cents(t.amount) : 0
   const outOf = (t: Movement) => t.type === 'income' ? 0 : cents(t.amount)
   const value = (t: Movement): string | number => sort.key === 'in' ? inOf(t) : sort.key === 'out' ? outOf(t)
@@ -101,9 +111,9 @@ export default function MovementsTable({ items, closing, closingLabel, fields, c
   }
 
   function exportCsv() {
-    const head = ['Fecha', 'Persona o comercio', 'Categoría', ...(hasScope ? ['Ámbito'] : []), 'Entrada RD$', 'Salida RD$', closingLabel, 'Descripción del banco']
+    const head = ['Fecha', 'Persona o comercio', 'Categoría', ...(hasScope ? ['Ámbito'] : []), 'Entrada RD$', 'Salida RD$', ...(closing ? [closingLabel] : []), 'Descripción del banco']
     const n = (c: number) => (c / 100).toFixed(2)
-    const body = sorted.map(t => [t.date, t.merchant ?? '', t.category, ...(hasScope ? [t.scope ?? ''] : []), t.type === 'income' ? n(inOf(t)) : '', t.type === 'income' ? '' : n(outOf(t)), n(closing.get(t.date) ?? 0), t.description ?? ''])
+    const body = sorted.map(t => [t.date, t.merchant ?? '', t.category, ...(hasScope ? [t.scope ?? ''] : []), t.type === 'income' ? n(inOf(t)) : '', t.type === 'income' ? '' : n(outOf(t)), ...(closing ? [n(closing.get(t.date) ?? 0)] : []), t.description ?? ''])
     const csv = [head, ...body].map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n')
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a')
@@ -121,7 +131,7 @@ export default function MovementsTable({ items, closing, closingLabel, fields, c
 
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+      {!simple && <><div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input aria-label="Buscar movimiento" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar persona, comercio o monto" className={`${CONTROL} w-full pl-9`} />
@@ -142,17 +152,17 @@ export default function MovementsTable({ items, closing, closingLabel, fields, c
         <div className="flex gap-2"><dt className="text-slate-400">Entradas</dt><dd className="text-emerald-400 font-semibold">RD$ {money(totalIn)}</dd></div>
         <div className="flex gap-2"><dt className="text-slate-400">Salidas</dt><dd className="text-red-400 font-semibold">RD$ {money(totalOut)}</dd></div>
         <div className="flex gap-2"><dt className="text-slate-400">Diferencia</dt><dd className="text-white font-semibold">RD$ {money(totalIn - totalOut)}</dd></div>
-      </dl>
+      </dl></>}
       {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
 
       <div className="bg-white/5 border border-white/5 rounded-2xl overflow-x-auto">
-        <table className="w-full min-w-[860px] text-sm">
+        <table className={`w-full ${simple ? 'min-w-[680px]' : 'min-w-[860px]'} text-sm`}>
           <thead className="bg-white/5 text-slate-400 text-xs">
             <tr>
               {head('date', 'Fecha')}{head('merchant', 'Persona o comercio')}{head('category', 'Categoría')}
               {hasScope && head('scope', 'Ámbito')}
-              {head('in', 'Entrada RD$', true)}{head('out', 'Salida RD$', true)}
-              <th scope="col" className="font-medium text-right px-3 py-3">{closingLabel}</th><th scope="col"><span className="sr-only">Editar</span></th>
+              {accounts && <th scope="col" className="font-medium text-left px-3 py-3">Cuenta</th>}{showIn && head('in', 'Entrada RD$', true)}{showOut && head('out', 'Salida RD$', true)}
+              {closing && <th scope="col" className="font-medium text-right px-3 py-3">{closingLabel}</th>}<th scope="col"><span className="sr-only">Editar</span></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/5">
@@ -161,9 +171,8 @@ export default function MovementsTable({ items, closing, closingLabel, fields, c
                 <td className="px-3 py-1 text-slate-400 whitespace-nowrap">{t.date.split('-').reverse().join('/')}</td>
                 <td className="px-3 py-1 text-white max-w-[240px] truncate" title={t.description ?? ''}>{t.merchant || t.description}</td>
                 <td className="px-1.5 py-1">
-                  <select aria-label={`Categoría de ${t.merchant ?? 'movimiento'}`} value={t.category} onChange={e => quickEdit(t.id, { category: e.target.value })} className={`${CELL} ${t.category === 'Sin clasificar' ? 'text-yellow-400' : ''}`}>
-                    {categories.map(c => <option key={c}>{c}</option>)}
-                  </select>
+                  <CategorySelect label={`Categoría de ${t.merchant ?? 'movimiento'}`} value={t.category} categories={categories} onCreate={onCreateCategory}
+                    onChange={category => quickEdit(t.id, { category })} className={`${CELL} ${t.category === 'Sin clasificar' ? 'text-yellow-400' : ''}`} />
                 </td>
                 {hasScope && (
                   <td className="px-1.5 py-1">
@@ -172,10 +181,11 @@ export default function MovementsTable({ items, closing, closingLabel, fields, c
                     </select>
                   </td>
                 )}
-                <td className="px-3 py-1 text-right text-emerald-400 tabular-nums whitespace-nowrap">{t.type === 'income' ? money(inOf(t)) : ''}</td>
-                <td className="px-3 py-1 text-right text-red-400 tabular-nums whitespace-nowrap">{t.type === 'income' ? '' : money(outOf(t))}</td>
-                <td className="px-3 py-1 text-right text-slate-400 tabular-nums whitespace-nowrap">{money(closing.get(t.date) ?? 0)}</td>
-                <td className="pr-2 text-right"><EditButton table="transactions" record={t} fields={fields} categories={categories} title="Editar movimiento" onSaved={onChanged} onDeleted={onChanged} /></td>
+                {accounts && <td className="px-3 py-1 text-slate-400 whitespace-nowrap">{accountOf(t)}</td>}
+                {showIn && <td className="px-3 py-1 text-right text-emerald-400 tabular-nums whitespace-nowrap">{t.type === 'income' ? money(inOf(t)) : ''}</td>}
+                {showOut && <td className="px-3 py-1 text-right text-red-400 tabular-nums whitespace-nowrap">{t.type === 'income' ? '' : money(outOf(t))}</td>}
+                {closing && <td className="px-3 py-1 text-right text-slate-400 tabular-nums whitespace-nowrap">{money(closing.get(t.date) ?? 0)}</td>}
+                <td className="pr-2 text-right"><EditButton table="transactions" record={t} fields={fields} categories={categories} onCreateCategory={onCreateCategory} title="Editar movimiento" onSaved={onChanged} onDeleted={onChanged} /></td>
               </tr>
             ))}
           </tbody>

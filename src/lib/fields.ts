@@ -13,7 +13,7 @@ export const ACCOUNT_FIELDS: Field[] = [
 export const transactionFields = (accounts: { id: string; name: string }[]): Field[] => [
   { key: 'merchant', label: 'Persona o comercio' },
   { key: 'amount', label: 'Monto (RD$)', type: 'number' },
-  { key: 'category', label: 'Categoría (escoge una o escribe la tuya)', type: 'category' },
+  { key: 'category', label: 'Categoría', type: 'category' },
   { key: 'date', label: 'Fecha', type: 'date' },
   { key: 'type', label: 'Tipo', type: 'select', options: [{ value: 'expense', label: 'Gasto' }, { value: 'income', label: 'Ingreso' }] },
   { key: 'account_id', label: 'Cuenta', type: 'select', optional: true, options: [{ value: '', label: 'Sin cuenta' }, ...accounts.map(a => ({ value: a.id, label: a.name }))] },
