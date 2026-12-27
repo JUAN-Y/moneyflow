@@ -1,339 +1,255 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { isCard, isCardLine } from '@/lib/accounts'
 import CategorySelect from '@/components/CategorySelect'
+import { isInternal } from '@/lib/categories'
+import { ruleKey, type Rule } from '@/lib/rules'
+import { assignAccounts, classify, cleanText, expectedBalance, findNew, mergeFiles, type Account, type NewTx, type ReadFile, type SavedTx } from '@/lib/reconcile'
 import { useCategories } from '@/lib/useCategories'
-import { applyRules, ruleKey, type Rule } from '@/lib/rules'
-import { Upload, FileText, Image, Plus, Check, X, Clock, List, Layers } from 'lucide-react'
+import { Check, Clock, FileText, Image as ImageIcon, Upload, X } from 'lucide-react'
 
+type QueueItem = { name: string; status: 'pending' | 'processing' | 'waiting' | 'done' | 'error'; message?: string }
+type Group = { key: string; files: ReadFile[]; accountId: string; rows: NewTx[]; repeated: number; bank: string }
 
-type OcrTx = { date: string; amount: number; type: string; merchant: string; description: string; payment_method: string; category?: string }
-type QueueItem = { file: File; status: 'pending' | 'processing' | 'done' | 'error' | 'waiting'; message?: string }
-
-function useCountdown(target: number) {
-  const [secs, setSecs] = useState(0)
-  useEffect(() => {
-    if (target <= 0) { setSecs(0); return }
-    const diff = Math.max(0, Math.ceil((target - Date.now()) / 1000))
-    setSecs(diff)
-    const id = setInterval(() => {
-      const d = Math.max(0, Math.ceil((target - Date.now()) / 1000))
-      setSecs(d)
-      if (d === 0) clearInterval(id)
-    }, 500)
-    return () => clearInterval(id)
-  }, [target])
-  return secs
-}
+const PAGE = 1000
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+const money = (c: number) => `${c < 0 ? '-' : ''}RD$ ${(Math.abs(c) / 100).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const toCents = (s: string) => { const n = parseFloat(s.replace(/,/g, '')); return Number.isFinite(n) ? Math.round(n * 100) : null }
+const FIELD = 'bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500'
+const GENERIC = ['TRANSFERENCIA', 'SIN DESCRIPCIÓN', '']
 
 export default function ImportarPage() {
   const [queue, setQueue] = useState<QueueItem[]>([])
-  const [ocrResults, setOcrResults] = useState<OcrTx[]>([])
-  const [loading, setLoading] = useState(false)
+  const [groups, setGroups] = useState<Group[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [saved, setSaved] = useState<SavedTx[]>([])
+  const [rules, setRules] = useState<Rule[]>([])
+  const [learned, setLearned] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [dragOver, setDragOver] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [editedResults, setEditedResults] = useState<OcrTx[]>([])
-  const [errors, setErrors] = useState<string[]>([])
-  const [retryAt, setRetryAt] = useState(0)
-  const [viewMode, setViewMode] = useState<'grouped' | 'list'>('grouped')
-  const supabase = createClient()
-  const [saveError, setSaveError] = useState('')
-  const { categories, createCategory } = useCategories(editedResults.map(t => t.category || 'Otros'))
-  const newRules = useRef(new Map<string, string>())
-  const countdown = useCountdown(retryAt)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState<string[]>([])
+  const [supabase] = useState(createClient)
+  const { categories, createCategory } = useCategories(groups.flatMap(g => g.rows.map(r => r.category)))
 
-  // Build groups: merchant → { category, indices[] }
-  type Group = { merchant: string; category: string; count: number; totalExpense: number; totalIncome: number; indices: number[] }
-  const groups: Group[] = []
-  if (editedResults.length > 0) {
-    const map = new Map<string, Group>()
-    editedResults.forEach((t, i) => {
-      const key = ruleKey(t.merchant)
-      if (!map.has(key)) map.set(key, { merchant: key || t.merchant, category: t.category || 'Otros', count: 0, totalExpense: 0, totalIncome: 0, indices: [] })
-      const g = map.get(key)!
-      g.count++
-      g.indices.push(i)
-      if (t.type === 'income') g.totalIncome += t.amount
-      else g.totalExpense += t.amount
-    })
-    map.forEach(g => groups.push(g))
-    groups.sort((a, b) => b.count - a.count)
+  function build(files: ReadFile[], accountId: string, key: string, accs: Account[], txs: SavedTx[], rls: Rule[]): Group {
+    const merged = mergeFiles(files)
+    const { fresh, repeated } = accountId ? findNew(merged, txs, accountId) : { fresh: merged.map(t => ({ ...t, doubt: false })), repeated: 0 }
+    const seen = files.map(f => f.statement.balance).find(b => b !== null)
+    return { key, files, accountId, repeated, rows: classify(fresh, txs, rls), bank: seen === undefined || seen === null ? '' : seen.toFixed(2) }
   }
 
-  function learn(t: OcrTx | undefined, cat: string) {
-    const key = t && ruleKey(t.merchant || t.description)
-    if (key) newRules.current.set(key, cat)
-  }
-
-  function updateGroupCategory(indices: number[], cat: string) {
-    indices.forEach(i => learn(editedResults[i], cat))
-    setEditedResults(prev => prev.map((t, i) => indices.includes(i) ? { ...t, category: cat } : t))
-  }
-
-  function updateQueue(i: number, patch: Partial<QueueItem>) {
-    setQueue(prev => prev.map((q, idx) => idx === i ? { ...q, ...patch } : q))
-  }
-
-  async function processFiles(files: File[]) {
-    const items: QueueItem[] = files.map(f => ({ file: f, status: 'pending' }))
-    setQueue(items); setOcrResults([]); setSaved(false); setErrors([])
-    setLoading(true); setRetryAt(0)
-    const allTx: OcrTx[] = []
-    const errs: string[] = []
-
-    for (let i = 0; i < files.length; i++) {
-      updateQueue(i, { status: 'processing' })
-      // Mark remaining as pending
-      for (let j = i + 1; j < files.length; j++) updateQueue(j, { status: 'pending' })
-
-      let success = false
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const form = new FormData(); form.append('file', files[i])
-        try {
-          const res = await fetch('/api/ocr', { method: 'POST', body: form })
-          const data = await res.json()
-          if (data.transactions) {
-            allTx.push(...data.transactions)
-            updateQueue(i, { status: 'done', message: `${data.transactions.length} transacciones encontradas` })
-            success = true
-            break
-          } else if (res.status === 429 || data.quota) {
-            // Rate limit hit — wait 65s on client side then retry
-            const retryTime = Date.now() + 65000
-            setRetryAt(retryTime)
-            updateQueue(i, { status: 'waiting', message: `API: ${data.error || 'Límite alcanzado'} — reintentando...` })
-            await new Promise(r => setTimeout(r, 65000))
-            setRetryAt(0)
-            updateQueue(i, { status: 'processing', message: undefined })
-          } else {
-            const errMsg = data.error || `HTTP ${res.status}: Sin transacciones detectadas`
-            updateQueue(i, { status: 'error', message: errMsg })
-            errs.push(`${files[i].name}: ${errMsg}`)
-            break
-          }
-        } catch {
-          if (attempt < 2) {
-            // Network error, wait 5s and retry
-            await new Promise(r => setTimeout(r, 5000))
-            updateQueue(i, { status: 'processing', message: undefined })
-          } else {
-            updateQueue(i, { status: 'error', message: 'Error de conexión' })
-            errs.push(`${files[i].name}: Error de conexión`)
-          }
+  async function readFile(file: File, report: (p: Partial<QueueItem>) => void): Promise<ReadFile | null> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      report({ status: 'processing', message: undefined })
+      const form = new FormData()
+      form.append('file', file)
+      try {
+        const res = await fetch('/api/ocr', { method: 'POST', body: form })
+        const data = await res.json()
+        if (res.ok && Array.isArray(data.transactions)) {
+          const n = data.transactions.length
+          if (!n && data.statement?.balance == null) { report({ status: 'error', message: data.warning || 'No se vieron movimientos en este archivo.' }); return null }
+          report({ status: 'done', message: `${n} movimiento${n === 1 ? '' : 's'} leído${n === 1 ? '' : 's'}` })
+          return { name: file.name, statement: data.statement ?? { last4: null, kind: null, balance: null }, transactions: data.transactions }
         }
+        if (res.status === 429 && attempt < 3) {
+          report({ status: 'waiting', message: 'La IA llegó a su límite por minuto. Se reintenta solo en un minuto.' })
+          await sleep(65000)
+          continue
+        }
+        report({ status: 'error', message: data.error || `Error ${res.status}` })
+        return null
+      } catch {
+        if (attempt < 3) await sleep(4000)
       }
+    }
+    report({ status: 'error', message: 'No hubo conexión. Intenta otra vez.' })
+    return null
+  }
 
-      if (!success && !errs.find(e => e.startsWith(files[i].name))) {
-        updateQueue(i, { status: 'error', message: 'Falló después de 3 intentos' })
-        errs.push(`${files[i].name}: Falló después de 3 intentos`)
-      }
+  async function start(files: File[]) {
+    if (!files.length || busy) return
+    setBusy(true); setError(''); setDone([]); setGroups([]); setLearned({})
+    setQueue(files.map(f => ({ name: f.name, status: 'pending' })))
 
-      // Pause 4s between files
-      if (i < files.length - 1) await new Promise(r => setTimeout(r, 4000))
+    const read: ReadFile[] = []
+    for (let i = 0; i < files.length; i++) {
+      const r = await readFile(files[i], p => setQueue(q => q.map((x, j) => j === i ? { ...x, ...p } : x)))
+      if (r) read.push(r)
     }
 
-    setOcrResults(allTx)
-    // Lo que el usuario ya enseñó manda sobre la categoría adivinada
-    const { data: rules } = await supabase.from('category_rules').select('keyword,category')
-    newRules.current.clear()
-    setEditedResults(applyRules(allTx, (rules ?? []) as Rule[]))
-    setErrors(errs)
-    setLoading(false)
+    const acc = await supabase.from('accounts').select('id,name,balance,type').order('created_at')
+    const rls = await supabase.from('category_rules').select('keyword,category')
+    const txs: SavedTx[] = []
+    let failed = !!acc.error || !!rls.error
+    for (let from = 0; !failed; from += PAGE) {
+      const { data, error } = await supabase.from('transactions').select('id,account_id,date,amount,type,merchant,description,category').order('id').range(from, from + PAGE - 1)
+      if (error || !data) { failed = true; break }
+      txs.push(...data)
+      if (data.length < PAGE) break
+    }
+    setBusy(false)
+    // Sin lo guardado no se pueden detectar repetidos: mejor no seguir
+    if (failed) { setError('No se pudo comparar con lo que ya tienes guardado. Intenta otra vez.'); return }
+
+    const list = (acc.data ?? []) as Account[]
+    const ids = assignAccounts(read, list)
+    const byAccount = new Map<string, ReadFile[]>()
+    read.forEach((f, i) => { const k = ids[i] ?? `?${f.statement.last4 ?? ''}${f.statement.kind ?? ''}`; byAccount.set(k, [...(byAccount.get(k) ?? []), f]) })
+    setAccounts(list); setSaved(txs); setRules((rls.data ?? []) as Rule[])
+    setGroups([...byAccount].map(([k, fs]) => build(fs, k.startsWith('?') ? '' : k, k, list, txs, (rls.data ?? []) as Rule[])))
   }
 
-  function updateCategory(i: number, cat: string) {
-    learn(editedResults[i], cat)
-    setEditedResults(prev => prev.map((t, idx) => idx === i ? { ...t, category: cat } : t))
+  const patchGroup = (key: string, change: (g: Group) => Group) => setGroups(gs => gs.map(g => g.key === key ? change(g) : g))
+  const patchRow = (key: string, i: number, p: Partial<NewTx>) => patchGroup(key, g => ({ ...g, rows: g.rows.map((r, j) => j === i ? { ...r, ...p } : r) }))
+
+  function setCategory(row: NewTx, category: string) {
+    const k = ruleKey(cleanText(row.description))
+    // Vale para todos los iguales de esta importación, y se recuerda para la próxima
+    if (GENERIC.includes(k)) { setGroups(gs => gs.map(g => ({ ...g, rows: g.rows.map(r => r === row ? { ...r, category } : r) }))); return }
+    setGroups(gs => gs.map(g => ({ ...g, rows: g.rows.map(r => r.type === row.type && ruleKey(cleanText(r.description)) === k ? { ...r, category } : r) })))
+    setLearned(l => ({ ...l, [k]: category }))
   }
 
-  function removeRow(i: number) {
-    setEditedResults(prev => prev.filter((_, idx) => idx !== i))
-  }
+  const included = groups.flatMap(g => g.rows.filter(r => r.include))
+  const missingAccount = groups.some(g => !g.accountId)
+  const missingDate = included.some(r => !r.date)
+  const finalOf = (g: Group) => { const a = accounts.find(x => x.id === g.accountId); return a ? { account: a, expected: expectedBalance(a, g.rows, saved), bank: toCents(g.bank) } : null }
+  const balanceChanges = groups.some(g => { const f = finalOf(g); return f && (f.bank ?? f.expected) !== Math.round(Number(f.account.balance) * 100) })
 
-  async function saveAll() {
-    setSaveError('')
+  async function save() {
+    setSaving(true); setError('')
     const { data: { user } } = await supabase.auth.getUser()
-    // Marca cada movimiento con su cuenta si solo hay una de ese tipo; si hay varias, queda sin asignar
-    const { data: accs } = await supabase.from('accounts').select('id,type')
-    const cards = (accs ?? []).filter(isCard)
-    const banks = (accs ?? []).filter(a => !isCard(a) && a.type !== 'cash')
-    const accountFor = (d: string) => { const l = isCardLine(d) ? cards : banks; return l.length === 1 ? l[0].id : null }
-    const rows = editedResults.map(t => ({
-      account_id: accountFor(t.description),
-      user_id: user?.id,
-      amount: t.amount,
-      type: t.type,
-      category: t.category || 'Otros',
-      merchant: t.merchant || t.description,
-      description: t.description,
-      date: t.date,
-      payment_method: t.payment_method || 'card',
-      source: 'ocr_image',
-    }))
-    const { error } = await supabase.from('transactions').insert(rows)
-    if (error) { setSaveError('No se guardaron las transacciones. Intenta otra vez.'); return }
-    const learned = [...newRules.current].map(([keyword, category]) => ({ user_id: user?.id, keyword, category }))
-    if (learned.length) {
-      const { error } = await supabase.from('category_rules').upsert(learned, { onConflict: 'user_id,keyword' })
-      if (error) setSaveError('Las transacciones se guardaron, pero no las reglas de categoría.')
+    const rows = groups.flatMap(g => g.rows.filter(r => r.include).map(r => ({
+      user_id: user?.id, account_id: g.accountId, date: r.date, amount: r.amount, type: r.type, category: r.category, merchant: r.merchant,
+      description: r.reference && !r.description.includes(r.reference) ? `${r.description} ${r.reference}` : r.description,
+      payment_method: r.payment_method || 'card', source: 'ocr_image',
+    })))
+    if (rows.length) {
+      const { error } = await supabase.from('transactions').insert(rows)
+      if (error) { setSaving(false); setError('No se guardó nada. Intenta otra vez.'); return }
     }
-    setSaved(true); setOcrResults([]); setEditedResults([]); setQueue([])
+    const problems: string[] = []
+    const report: string[] = []
+    for (const g of groups) {
+      const f = finalOf(g)
+      if (!f) continue
+      const final = f.bank ?? f.expected
+      const { error } = await supabase.from('accounts').update({ balance: final / 100 }).eq('id', g.accountId)
+      if (error) problems.push(`Los movimientos de ${f.account.name} se guardaron, pero su monto no. Ponlo en Cuentas: ${money(final)}.`)
+      else { const n = g.rows.filter(r => r.include).length; report.push(`${f.account.name}: ${n} movimiento${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}, monto ${money(final)}.`) }
+    }
+    const news = Object.entries(learned).map(([keyword, category]) => ({ user_id: user?.id, keyword, category }))
+    if (news.length) {
+      const { error } = await supabase.from('category_rules').upsert(news, { onConflict: 'user_id,keyword' })
+      if (error) problems.push('No se pudieron recordar las categorías que cambiaste.')
+    }
+    setSaving(false); setGroups([]); setQueue([]); setDone(report); setError(problems.join(' '))
   }
 
-  const statusIcon = (s: QueueItem['status']) => {
-    if (s === 'done') return <Check size={14} className="text-emerald-400" />
-    if (s === 'error') return <X size={14} className="text-red-400" />
-    if (s === 'processing') return <div className="w-3 h-3 border border-emerald-400 border-t-transparent rounded-full animate-spin" />
-    if (s === 'waiting') return <Clock size={14} className="text-yellow-400" />
-    return <div className="w-3 h-3 rounded-full bg-white/20" />
-  }
-
-  const statusColor = (s: QueueItem['status']) => {
-    if (s === 'done') return 'text-emerald-400'
-    if (s === 'error') return 'text-red-400'
-    if (s === 'processing') return 'text-white'
-    if (s === 'waiting') return 'text-yellow-400'
-    return 'text-slate-500'
-  }
+  const picker = (text: string, className: string) => (
+    <label className={className}>
+      <Upload size={16} /> {text}
+      <input type="file" accept="image/*,.pdf" multiple className="sr-only" onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ''; start(f) }} />
+    </label>
+  )
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-white font-semibold mb-1">Importar Estado de Cuenta</h2>
-        <p className="text-slate-400 text-sm">Sube un PDF o captura de pantalla de tu banco. La IA extraerá todas las transacciones automáticamente.</p>
-      </div>
-
-      {/* Drop zone */}
-      {!loading && queue.length === 0 && (
-        <div
-          onDrop={e => { e.preventDefault(); setDragOver(false); const files = Array.from(e.dataTransfer.files); if (files.length) processFiles(files) }}
-          onDragOver={e => { e.preventDefault(); setDragOver(true) }}
-          onDragLeave={() => setDragOver(false)}
-          className={`border-2 border-dashed rounded-2xl p-12 text-center transition-all ${dragOver ? 'border-emerald-400 bg-emerald-500/5' : 'border-white/10 hover:border-white/20'}`}
-        >
-          <div className="flex justify-center gap-4 mb-4">
-            <FileText size={36} className="text-slate-500" />
-            <Image size={36} className="text-slate-500" />
-          </div>
-          <p className="text-white font-medium mb-1">Arrastra tus estados de cuenta aquí</p>
-          <p className="text-slate-500 text-sm mb-2">Banco Popular, BHD, Banreservas, Scotiabank...</p>
-          <p className="text-slate-600 text-xs mb-5">Puedes subir hasta 10 archivos a la vez · PDF o imagen (JPG, PNG, WEBP)</p>
-          <label className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-sm cursor-pointer transition-colors font-medium">
-            <Upload size={16} /> Seleccionar archivos
-            <input type="file" accept="image/*,.pdf" multiple className="hidden" onChange={e => { const files = Array.from(e.target.files || []); if (files.length) processFiles(files) }} />
-          </label>
+      {queue.length === 0 ? (
+        <div onDrop={e => { e.preventDefault(); setDragOver(false); start(Array.from(e.dataTransfer.files)) }} onDragOver={e => { e.preventDefault(); setDragOver(true) }} onDragLeave={() => setDragOver(false)}
+          className={`border-2 border-dashed rounded-2xl p-8 sm:p-12 text-center transition-colors ${dragOver ? 'border-emerald-400 bg-emerald-500/5' : 'border-white/10'}`}>
+          <div className="flex justify-center gap-4 mb-4 text-slate-500"><ImageIcon size={36} /><FileText size={36} /></div>
+          <p className="text-white font-medium mb-1">Sube las capturas de tu banco o el PDF</p>
+          <p className="text-slate-400 text-sm mb-5 max-w-md mx-auto">Incluye la pantalla donde sale el balance y todas las que hagan falta hasta el último movimiento que ya tienes. Lo repetido se salta solo.</p>
+          {picker('Seleccionar archivos', 'inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-sm cursor-pointer font-medium focus-within:ring-2 focus-within:ring-white')}
         </div>
-      )}
-
-      {/* Queue status */}
-      {queue.length > 0 && (
-        <div className="bg-white/5 border border-white/5 rounded-2xl overflow-hidden">
-          <div className="p-4 border-b border-white/5 flex items-center justify-between">
-            <div>
-              <p className="text-white font-medium">Cola de procesamiento</p>
-              <p className="text-slate-500 text-xs mt-0.5">
-                {queue.filter(q => q.status === 'done').length} de {queue.length} archivos completados
-                {countdown > 0 && <span className="text-yellow-400 ml-2">· Reintentando en {countdown}s...</span>}
-              </p>
-            </div>
-            {!loading && (
-              <label className="flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white px-3 py-1.5 rounded-lg text-sm cursor-pointer transition-colors">
-                <Upload size={14} /> Subir más
-                <input type="file" accept="image/*,.pdf" multiple className="hidden" onChange={e => { const files = Array.from(e.target.files || []); if (files.length) processFiles(files) }} />
-              </label>
-            )}
+      ) : (
+        <div className="bg-white/5 border border-white/5 rounded-2xl">
+          <div className="flex items-center justify-between gap-3 p-4">
+            <p className="text-white font-medium" aria-live="polite">{busy ? 'Leyendo tus archivos...' : `${queue.filter(q => q.status === 'done').length} de ${queue.length} archivos leídos`}</p>
+            {!busy && picker('Subir otros', 'flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white px-3 py-2 rounded-lg text-sm cursor-pointer focus-within:ring-2 focus-within:ring-white')}
           </div>
-          <div className="divide-y divide-white/5">
-            {queue.map((item, i) => (
-              <div key={i} className="flex items-center gap-3 px-4 py-3">
-                <div className="flex-shrink-0">{statusIcon(item.status)}</div>
-                <div className="flex-1 min-w-0">
-                  <p className={`text-sm font-medium truncate ${statusColor(item.status)}`}>{item.file.name}</p>
-                  {item.message && <p className="text-xs text-slate-500 mt-0.5">{item.message}</p>}
-                  {item.status === 'waiting' && countdown > 0 && (
-                    <p className="text-xs text-yellow-400 mt-0.5">En cola — continuando en {countdown}s</p>
-                  )}
-                  {item.status === 'pending' && (
-                    <p className="text-xs text-slate-600 mt-0.5">En espera...</p>
-                  )}
-                </div>
-                <span className="text-xs text-slate-600 flex-shrink-0">
-                  {(item.file.size / 1024).toFixed(0)} KB
-                </span>
-              </div>
+          <ul className="divide-y divide-white/5 border-t border-white/5">
+            {queue.map((q, i) => (
+              <li key={i} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                {q.status === 'done' ? <Check size={14} className="text-emerald-400" /> : q.status === 'error' ? <X size={14} className="text-red-400" /> : <Clock size={14} className={q.status === 'pending' ? 'text-slate-600' : 'text-yellow-400'} />}
+                <span className="text-slate-300 truncate flex-1 min-w-0">{q.name}</span>
+                <span className={q.status === 'error' ? 'text-red-400' : 'text-slate-500'}>{q.message ?? (q.status === 'processing' ? 'Leyendo...' : 'En espera')}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 
-      {saved && (
-        <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-4 flex items-center gap-3">
-          <Check size={20} className="text-emerald-400" />
-          <p className="text-emerald-400 font-medium">Transacciones guardadas exitosamente.</p>
+      {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
+      {done.length > 0 && (
+        <div role="status" className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-4 text-emerald-400 text-sm space-y-1">
+          <p className="font-medium flex items-center gap-2"><Check size={18} /> Actualizado</p>
+          {done.map(d => <p key={d}>{d}</p>)}
+          <Link href="/cuentas" className="inline-block underline">Ver mis cuentas</Link>
         </div>
       )}
 
-      {saveError && <p role="alert" className="text-red-400 text-sm">{saveError}</p>}
-
-      {editedResults.length > 0 && (
-        <div className="bg-white/5 rounded-2xl border border-white/5 overflow-hidden">
-          <div className="flex items-center justify-between p-4 border-b border-white/5">
-            <div>
-              <p className="text-white font-medium">{editedResults.length} transacciones · {groups.length} comercios</p>
-              <p className="text-slate-500 text-xs">Ajusta la categoría por grupo y guarda todo de una vez</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="flex bg-white/5 rounded-lg p-0.5">
-                <button onClick={() => setViewMode('grouped')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors ${viewMode === 'grouped' ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-slate-300'}`}>
-                  <Layers size={12} /> Grupos
-                </button>
-                <button onClick={() => setViewMode('list')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors ${viewMode === 'list' ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-slate-300'}`}>
-                  <List size={12} /> Lista
-                </button>
+      {!busy && groups.map(g => {
+        const f = finalOf(g)
+        const news = g.rows.filter(r => r.include)
+        const diff = f && f.bank !== null ? f.bank - f.expected : null
+        return (
+          <section key={g.key} className="bg-white/5 border border-white/5 rounded-2xl">
+            <div className="p-4 space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="text-slate-400 text-xs flex-1 min-w-[200px]">Cuenta
+                  <select value={g.accountId} onChange={e => { const id = e.target.value; patchGroup(g.key, x => ({ ...build(x.files, id, x.key, accounts, saved, rules), bank: x.bank })) }} className={`${FIELD} block w-full mt-1 ${g.accountId ? '' : 'border-yellow-400'}`}>
+                    <option value="">{g.files[0].statement.last4 ? `No tienes una cuenta terminada en ${g.files[0].statement.last4}: escoge una` : 'Escoge la cuenta'}</option>
+                    {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                </label>
+                <label className="text-slate-400 text-xs">Balance que dice el banco (RD$)
+                  <input inputMode="decimal" value={g.bank} onChange={e => patchGroup(g.key, x => ({ ...x, bank: e.target.value }))} placeholder="Opcional" className={`${FIELD} block w-44 mt-1`} />
+                </label>
               </div>
-              <button onClick={saveAll} className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-                <Plus size={14} /> Guardar todas
-              </button>
+              {f && (
+                <div className="text-sm space-y-1">
+                  <p className="text-slate-300">{news.length} nuevo{news.length === 1 ? '' : 's'} · {g.repeated} que ya tenías (se saltan) · en la app hay {money(Math.round(Number(f.account.balance) * 100))} y quedaría en <span className="text-white font-semibold">{money(f.expected)}</span></p>
+                  {diff === 0 && <p className="text-emerald-400 font-medium">Cuadra con el banco.</p>}
+                  {diff !== null && diff !== 0 && <p className="text-yellow-400">No cuadra con el banco: hay {money(Math.abs(diff))} de diferencia. Puede faltar una captura con más movimientos{f.account.type === 'credit_card' ? ' o haber compras que el banco aún no muestra' : ''}. Si guardas, la cuenta queda con el monto del banco.</p>}
+                  {diff === null && <p className="text-slate-500">No se vio el balance. Escríbelo para comprobar que cuadra.</p>}
+                </div>
+              )}
             </div>
-          </div>
+            {g.rows.length === 0 ? <p className="px-4 pb-4 text-slate-500 text-sm">No hay movimientos nuevos.</p> : (
+              <ul className="divide-y divide-white/5 border-t border-white/5">
+                {g.rows.map((r, i) => (
+                  <li key={i} className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 ${r.include ? '' : 'opacity-60'}`}>
+                    <input type="checkbox" aria-label={`Agregar ${r.merchant}`} checked={r.include} onChange={e => patchRow(g.key, i, { include: e.target.checked })} className="accent-emerald-500 w-4 h-4" />
+                    <input type="date" aria-label={`Fecha de ${r.merchant}`} value={r.date ?? ''} onChange={e => patchRow(g.key, i, { date: e.target.value || null })} className={`${FIELD} py-1 ${r.date ? '' : 'border-yellow-400'}`} />
+                    <div className="flex-1 min-w-[160px]">
+                      <input aria-label="Persona o comercio" value={r.merchant} onChange={e => patchRow(g.key, i, { merchant: e.target.value })} className="w-full bg-transparent text-white text-sm rounded focus:outline-none focus:bg-white/5" />
+                      {r.doubt && <p className="text-yellow-400 text-xs">Ya hay otro del mismo monto ese día. Márcalo solo si es distinto.</p>}
+                    </div>
+                    <CategorySelect label={`Categoría de ${r.merchant}`} value={r.category} categories={categories} onCreate={createCategory} onChange={c => setCategory(r, c)}
+                      className={`${FIELD} py-1 max-w-[200px] ${r.category === 'Sin clasificar' ? 'text-yellow-400' : isInternal(r.category) ? 'text-slate-400' : ''}`} />
+                    <span className={`text-sm font-semibold w-32 text-right ${r.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>{r.type === 'income' ? '+' : '-'}{money(Math.round(r.amount * 100))}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )
+      })}
 
-          {viewMode === 'grouped' ? (
-            <div className="divide-y divide-white/5">
-              {groups.map((g, gi) => (
-                <div key={gi} className="flex items-center gap-3 px-4 py-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-white text-sm font-medium truncate">{g.merchant}</p>
-                    <p className="text-slate-500 text-xs">
-                      {g.count} {g.count === 1 ? 'transacción' : 'transacciones'}
-                      {g.totalExpense > 0 && <span className="text-red-400 ml-2">-RD$ {g.totalExpense.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>}
-                      {g.totalIncome > 0 && <span className="text-emerald-400 ml-2">+RD$ {g.totalIncome.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>}
-                    </p>
-                  </div>
-                  <CategorySelect label={`Categoría de ${g.merchant}`} value={g.category} categories={categories} onCreate={createCategory} onChange={c => updateGroupCategory(g.indices, c)}
-                    className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-300 focus:outline-none flex-shrink-0" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="divide-y divide-white/5 max-h-[600px] overflow-y-auto">
-              {editedResults.map((t, i) => (
-                <div key={i} className="flex items-center justify-between px-4 py-2.5 gap-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-white text-sm truncate">{t.merchant || t.description}</p>
-                    <p className="text-slate-500 text-xs">{t.date} · {t.payment_method}</p>
-                  </div>
-                  <CategorySelect label={`Categoría de ${t.merchant || t.description}`} value={t.category || 'Otros'} categories={categories} onCreate={createCategory} onChange={c => updateCategory(i, c)}
-                    className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-300 focus:outline-none flex-shrink-0" />
-                  <span className={`text-sm font-semibold flex-shrink-0 w-28 text-right ${t.type === 'income' ? 'text-emerald-400' : 'text-red-400'}`}>
-                    {t.type === 'income' ? '+' : '-'}RD$ {t.amount.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
-                  </span>
-                  <button onClick={() => removeRow(i)} className="text-slate-600 hover:text-red-400 flex-shrink-0"><X size={14} /></button>
-                </div>
-              ))}
-            </div>
-          )}
+      {!busy && groups.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={save} disabled={saving || missingAccount || missingDate || (!included.length && !balanceChanges)} className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white rounded-xl px-6 py-3 text-sm font-medium">
+            {saving ? 'Guardando...' : included.length ? `Guardar ${included.length} y actualizar la cuenta` : balanceChanges ? 'Actualizar el monto' : 'Todo está al día'}
+          </button>
+          {missingAccount && <p className="text-yellow-400 text-sm">Escoge la cuenta para continuar.</p>}
+          {missingDate && <p className="text-yellow-400 text-sm">Completa la fecha que falta.</p>}
         </div>
       )}
     </div>

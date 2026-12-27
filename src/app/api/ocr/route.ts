@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import zlib from 'zlib'
+import { isCardLine } from '@/lib/accounts'
 import { GEMINI_MODEL } from '@/lib/gemini'
 
-export const maxDuration = 30
+export const maxDuration = 60
 
 // ─── PDF Text Extractor (with FlateDecode/zlib support) ──────────────────────
 function extractTextFromPdfBuffer(buffer: Buffer): string {
@@ -238,44 +239,88 @@ function parseTokenBased(rawText: string): Tx[] {
   void dateReg; void amountReg
 }
 
-// ─── Gemini fallback (only for scanned/image PDFs) ───────────────────────────
-async function parseWithGemini(base64Data: string, mediaType: string): Promise<Tx[]> {
+// ─── Lectura de fotos con Gemini ─────────────────────────────────────────────
+type Statement = { last4: string | null; kind: 'card' | 'bank' | null; balance: number | null }
+type ReadTx = { date: string | null; amount: number; type: 'income' | 'expense'; description: string; reference: string | null; payment_method: string; category: string }
+
+const SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    kind: { type: 'STRING', enum: ['card', 'bank', 'unknown'] },
+    account_number: { type: 'STRING', nullable: true },
+    balance: { type: 'NUMBER', nullable: true },
+    transactions: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          date: { type: 'STRING', nullable: true },
+          description: { type: 'STRING' },
+          reference: { type: 'STRING', nullable: true },
+          amount: { type: 'NUMBER' },
+        },
+        required: ['description', 'amount'],
+      },
+    },
+  },
+  required: ['kind', 'transactions'],
+}
+
+const PROMPT = `Esta imagen es una captura de la app o un estado de un banco dominicano. Copia lo que se ve; no inventes ni completes nada.
+- kind: "card" si es una tarjeta de crédito, "bank" si es una cuenta de ahorro o corriente, "unknown" si no se sabe.
+- account_number: el número de la cuenta o tarjeta que es dueña de la pantalla (aunque solo muestre los últimos dígitos). null si no aparece. No uses números que estén dentro de un movimiento, como "PAGO TARJETA 3106".
+- balance: el balance disponible en pesos (DOP) que muestra la pantalla. null si no aparece. No es el monto de un movimiento.
+- transactions: cada movimiento con su monto completo visible, una vez, en el orden en que sale. Incluye los repetidos si salen dos veces. Omite las filas cortadas cuyo monto no se lee.
+  - date: AAAA-MM-DD. En listas agrupadas por día, es la fecha del encabezado que está ARRIBA del movimiento. Si está antes del primer encabezado visible, usa null.
+  - description: el texto tal cual, con sus puntos suspensivos si está cortado.
+  - reference: el número que sale debajo o al lado del movimiento, solo dígitos. null si no hay.
+  - amount: negativo si el dinero sale o es una compra; positivo si entra o es un pago recibido en la tarjeta.`
+
+async function readWithGemini(base64Data: string, mediaType: string): Promise<{ statement: Statement; transactions: ReadTx[] }> {
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY
-  if (!apiKey) throw new Error('No Gemini API key configured')
+  if (!apiKey) throw new Error('Falta la clave GOOGLE_GENERATIVE_AI_API_KEY en Vercel para poder leer fotos.')
 
-  const prompt = `Extrae TODAS las transacciones de este estado de cuenta dominicano.
-Devuelve SOLO un JSON array:
-[{"date":"YYYY-MM-DD","amount":1234.56,"type":"expense","merchant":"Nombre","description":"Desc","payment_method":"card","category":"Comida"}]
-Categorías: Comida, Transporte, Entretenimiento, Salud, Ropa, Educación, Servicios, Salario, Otros
-- amount siempre positivo. type: "income" créditos/depósitos, "expense" débitos/pagos.`
-
-  const body = {
-    contents: [{ parts: [
-      { inline_data: { mime_type: mediaType, data: base64Data } },
-      { text: prompt }
-    ]}]
-  }
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-  )
-
-  if (res.status === 429) {
-    const err = await res.json().catch(() => ({}))
-    throw Object.assign(new Error(err?.error?.message || 'Quota exceeded'), { quota: true })
-  }
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({
+      contents: [{ parts: [{ inline_data: { mime_type: mediaType, data: base64Data } }, { text: PROMPT }] }],
+      generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
+    }),
+  })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    throw new Error(err?.error?.message || `Gemini error ${res.status}`)
+    throw Object.assign(new Error(err?.error?.message || `Gemini respondió ${res.status}`), { quota: res.status === 429 })
   }
-
   const data = await res.json()
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
-  const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
-  const jsonMatch = cleaned.match(/\[[\s\S]*\]/)
-  if (!jsonMatch) throw new Error('No transactions in Gemini response')
-  return JSON.parse(jsonMatch[0]) as Tx[]
+  const parts: { text?: string; thought?: boolean }[] = data?.candidates?.[0]?.content?.parts ?? []
+  const text = parts.filter(p => !p.thought).map(p => p.text ?? '').join('')
+  let read
+  try { read = JSON.parse(text) } catch { throw new Error('No se pudo leer la foto. Prueba con una captura más clara.') }
+
+  const digits = String(read.account_number ?? '').replace(/\D/g, '')
+  const transactions: ReadTx[] = (Array.isArray(read.transactions) ? read.transactions : [])
+    .filter((t: { amount?: unknown }) => Number.isFinite(Number(t.amount)) && Number(t.amount) !== 0)
+    .map((t: { date?: string; description?: string; reference?: string; amount: number }) => {
+      const description = String(t.description ?? '').trim() || 'Sin descripción'
+      return {
+        date: /^\d{4}-\d{2}-\d{2}$/.test(t.date ?? '') ? t.date! : null,
+        description,
+        reference: String(t.reference ?? '').replace(/\D/g, '') || null,
+        amount: Math.abs(Math.round(Number(t.amount) * 100) / 100),
+        type: Number(t.amount) < 0 ? 'expense' : 'income',
+        payment_method: read.kind === 'card' ? 'card' : 'transfer',
+        category: guessCategory(description),
+      }
+    })
+  return {
+    statement: {
+      last4: digits.length >= 4 ? digits.slice(-4) : null,
+      kind: read.kind === 'card' || read.kind === 'bank' ? read.kind : null,
+      balance: typeof read.balance === 'number' ? read.balance : null,
+    },
+    transactions,
+  }
 }
 
 // ─── Main Handler ─────────────────────────────────────────────────────────────
@@ -306,7 +351,10 @@ export async function POST(req: NextRequest) {
         // Step 2: Parse with regex (no API needed)
         const transactions = parseTransactionsFromText(pdfText)
         if (transactions.length > 0) {
-          return NextResponse.json({ transactions, source: 'regex' })
+          // En la tarjeta cada línea empieza con su referencia; en la cuenta, no
+          const cardLines = transactions.filter(t => isCardLine(t.description)).length
+          const statement: Statement = { last4: null, kind: cardLines > transactions.length / 2 ? 'card' : 'bank', balance: null }
+          return NextResponse.json({ statement, transactions, source: 'regex' })
         }
         // Text found but no transactions matched — return diagnostic
         return NextResponse.json({
@@ -318,8 +366,8 @@ export async function POST(req: NextRequest) {
       } else {
         // Scanned PDF — try Gemini vision
         try {
-          const transactions = await parseWithGemini(buffer.toString('base64'), 'application/pdf')
-          return NextResponse.json({ transactions, source: 'gemini-vision' })
+          const read = await readWithGemini(buffer.toString('base64'), 'application/pdf')
+          return NextResponse.json({ ...read, source: 'gemini-vision' })
         } catch (err: unknown) {
           const e = err as Error & { quota?: boolean }
           if (e.quota) return NextResponse.json({ error: e.message, quota: true }, { status: 429 })
@@ -329,8 +377,8 @@ export async function POST(req: NextRequest) {
     } else {
       // Image — Gemini vision
       try {
-        const transactions = await parseWithGemini(buffer.toString('base64'), mediaType)
-        return NextResponse.json({ transactions, source: 'gemini-vision' })
+        const read = await readWithGemini(buffer.toString('base64'), mediaType)
+        return NextResponse.json({ ...read, source: 'gemini-vision' })
       } catch (err: unknown) {
         const e = err as Error & { quota?: boolean }
         if (e.quota) return NextResponse.json({ error: e.message, quota: true }, { status: 429 })
