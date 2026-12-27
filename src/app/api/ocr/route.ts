@@ -241,7 +241,7 @@ function parseTokenBased(rawText: string): Tx[] {
 
 // ─── Lectura de fotos con Gemini ─────────────────────────────────────────────
 type Statement = { last4: string | null; kind: 'card' | 'bank' | null; balance: number | null }
-type ReadTx = { date: string | null; amount: number; type: 'income' | 'expense'; description: string; reference: string | null; payment_method: string; category: string }
+type ReadTx = { date: string | null; amount: number; type: 'income' | 'expense'; description: string; reference: string | null; payment_method: string; category: string; pending: boolean }
 
 const SCHEMA = {
   type: 'OBJECT',
@@ -257,6 +257,7 @@ const SCHEMA = {
           date: { type: 'STRING', nullable: true },
           description: { type: 'STRING' },
           reference: { type: 'STRING', nullable: true },
+          pending: { type: 'BOOLEAN' },
           amount: { type: 'NUMBER' },
         },
         required: ['description', 'amount'],
@@ -274,6 +275,7 @@ const PROMPT = `Esta imagen es una captura de la app o un estado de un banco dom
   - date: AAAA-MM-DD. En listas agrupadas por día, es la fecha del encabezado que está ARRIBA del movimiento. Si está antes del primer encabezado visible, usa null.
   - description: el texto tal cual, con sus puntos suspensivos si está cortado.
   - reference: el número que sale debajo o al lado del movimiento, solo dígitos. null si no hay.
+  - pending: true si dice "En tránsito", "Pendiente" o "Por confirmar"; si no, false.
   - amount: negativo si el dinero sale o es una compra; positivo si entra o es un pago recibido en la tarjeta.`
 
 async function readWithGemini(base64Data: string, mediaType: string): Promise<{ statement: Statement; transactions: ReadTx[] }> {
@@ -313,12 +315,13 @@ async function readWithGemini(base64Data: string, mediaType: string): Promise<{ 
   const digits = String(read.account_number ?? '').replace(/\D/g, '')
   const transactions: ReadTx[] = (Array.isArray(read.transactions) ? read.transactions : [])
     .filter((t: { amount?: unknown }) => Number.isFinite(Number(t.amount)) && Number(t.amount) !== 0)
-    .map((t: { date?: string; description?: string; reference?: string; amount: number }) => {
+    .map((t: { date?: string; description?: string; reference?: string; pending?: boolean; amount: number }) => {
       const description = String(t.description ?? '').trim() || 'Sin descripción'
       return {
         date: /^\d{4}-\d{2}-\d{2}$/.test(t.date ?? '') ? t.date! : null,
         description,
-        reference: String(t.reference ?? '').replace(/\D/g, '') || null,
+        reference: String(t.reference ?? '').replace(/\D/g, '').replace(/^0+$/, '') || null,
+        pending: t.pending === true || /^\D*0+$/.test(String(t.reference ?? '').trim()),
         amount: Math.abs(Math.round(Number(t.amount) * 100) / 100),
         type: Number(t.amount) < 0 ? 'expense' : 'income',
         payment_method: read.kind === 'card' ? 'card' : 'transfer',

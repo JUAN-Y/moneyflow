@@ -6,12 +6,12 @@ import { createClient } from '@/lib/supabase/client'
 import CategorySelect from '@/components/CategorySelect'
 import { isInternal } from '@/lib/categories'
 import { ruleKey, type Rule } from '@/lib/rules'
-import { assignAccounts, classify, cleanText, expectedBalance, findNew, mergeFiles, type Account, type NewTx, type ReadFile, type SavedTx } from '@/lib/reconcile'
+import { alreadyCounted, assignAccounts, classify, cleanText, expectedBalance, findNew, mergeFiles, savedDescription, type Account, type NewTx, type ReadFile, type ReadTx, type SavedTx } from '@/lib/reconcile'
 import { useCategories } from '@/lib/useCategories'
 import { Check, Clock, FileText, Image as ImageIcon, RotateCw, Upload, X } from 'lucide-react'
 
 type QueueItem = { id: number; file: File; status: 'pending' | 'processing' | 'waiting' | 'done' | 'error'; message?: string; read?: ReadFile }
-type Group = { key: string; files: ReadFile[]; accountId: string; rows: NewTx[]; repeated: number; bank: string }
+type Group = { key: string; files: ReadFile[]; accountId: string; rows: NewTx[]; repeated: number; settled: { id: string; tx: ReadTx }[]; bank: string }
 
 const PAGE = 1000
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -43,9 +43,9 @@ export default function ImportarPage() {
 
   function build(files: ReadFile[], accountId: string, key: string, accs: Account[], txs: SavedTx[], rls: Rule[]): Group {
     const merged = mergeFiles(files)
-    const { fresh, repeated } = accountId ? findNew(merged, txs, accountId) : { fresh: merged.map(t => ({ ...t, doubt: false })), repeated: 0 }
+    const { fresh, repeated, settled } = accountId ? findNew(merged, txs, accountId) : { fresh: merged.map(t => ({ ...t, doubt: false })), repeated: 0, settled: [] }
     const seen = files.map(f => f.statement.balance).find(b => b !== null)
-    return { key, files, accountId, repeated, rows: classify(fresh, txs, rls), bank: seen === undefined || seen === null ? '' : seen.toFixed(2) }
+    return { key, files, accountId, repeated, settled, rows: classify(fresh, txs, rls), bank: seen === undefined || seen === null ? '' : seen.toFixed(2) }
   }
 
   async function readFile(file: File, report: (p: Partial<QueueItem>) => void): Promise<ReadFile | null> {
@@ -182,14 +182,14 @@ export default function ImportarPage() {
   const missingAccount = groups.some(g => !g.accountId)
   const missingDate = included.some(r => !r.date)
   const finalOf = (g: Group) => { const a = accounts.find(x => x.id === g.accountId); return a ? { account: a, expected: expectedBalance(a, g.rows, saved), bank: toCents(g.bank) } : null }
-  const balanceChanges = groups.some(g => { const f = finalOf(g); return f && (f.bank ?? f.expected) !== Math.round(Number(f.account.balance) * 100) })
+  const balanceChanges = groups.some(g => g.settled.length > 0) || groups.some(g => { const f = finalOf(g); return f && (f.bank ?? f.expected) !== Math.round(Number(f.account.balance) * 100) })
 
   async function save() {
     setSaving(true); setError('')
     const { data: { user } } = await supabase.auth.getUser()
     const rows = groups.flatMap(g => g.rows.filter(r => r.include).map(r => ({
       user_id: user?.id, account_id: g.accountId, date: r.date, amount: r.amount, type: r.type, category: r.category, merchant: r.merchant,
-      description: r.reference && !r.description.includes(r.reference) ? `${r.description} ${r.reference}` : r.description,
+      description: savedDescription(r),
       payment_method: r.payment_method || 'card', source: 'ocr_image',
     })))
     if (rows.length) {
@@ -199,6 +199,10 @@ export default function ImportarPage() {
     const problems: string[] = []
     const report: string[] = []
     for (const g of groups) {
+      for (const s of g.settled) {
+        const { error } = await supabase.from('transactions').update({ date: s.tx.date, description: savedDescription(s.tx) }).eq('id', s.id)
+        if (error) problems.push(`No se pudo confirmar ${cleanText(s.tx.description)}.`)
+      }
       const f = finalOf(g)
       if (!f) continue
       const final = f.bank ?? f.expected
@@ -270,6 +274,7 @@ export default function ImportarPage() {
         const f = finalOf(g)
         const news = g.rows.filter(r => r.include)
         const diff = f && f.bank !== null ? f.bank - f.expected : null
+        const counted = diff ? alreadyCounted(g.rows, diff) : []
         return (
           <section key={g.key} className="bg-white/5 border border-white/5 rounded-2xl">
             <div className="p-4 space-y-3">
@@ -288,7 +293,9 @@ export default function ImportarPage() {
                 <div className="text-sm space-y-1">
                   <p className="text-slate-300">{news.length} nuevo{news.length === 1 ? '' : 's'} · {g.repeated} que ya tenías (se saltan) · en la app hay {money(Math.round(Number(f.account.balance) * 100))} y quedaría en <span className="text-white font-semibold">{money(f.expected)}</span></p>
                   {diff === 0 && <p className="text-emerald-400 font-medium">Cuadra con el banco.</p>}
-                  {diff !== null && diff !== 0 && <p className="text-yellow-400">No cuadra con el banco: hay {money(Math.abs(diff))} de diferencia. Puede faltar una captura con más movimientos{f.account.type === 'credit_card' ? ' o haber compras que el banco aún no muestra' : ''}. Si guardas, la cuenta queda con el monto del banco.</p>}
+                  {counted.length > 0 && <p className="text-emerald-400 font-medium">Todo indica que cuadra con el banco: la diferencia es justo {counted.map(r => r.merchant).join(' y ')}, que el banco ya había contado en el monto anterior.</p>}
+                  {g.settled.length > 0 && <p className="text-slate-300">{g.settled.length} que estaba en tránsito y el banco ya confirmó.</p>}
+                  {diff !== null && diff !== 0 && counted.length === 0 && <p className="text-yellow-400">No cuadra con el banco: hay {money(Math.abs(diff))} de diferencia. Puede faltar una captura con más movimientos{f.account.type === 'credit_card' ? ' o haber compras que el banco aún no muestra' : ''}. Si guardas, la cuenta queda con el monto del banco.</p>}
                   {diff === null && <p className="text-slate-500">No se vio el balance. Escríbelo para comprobar que cuadra.</p>}
                 </div>
               )}
@@ -301,6 +308,7 @@ export default function ImportarPage() {
                     <input type="date" aria-label={`Fecha de ${r.merchant}`} value={r.date ?? ''} onChange={e => patchRow(g.key, i, { date: e.target.value || null })} className={`${FIELD} py-1 ${r.date ? '' : 'border-yellow-400'}`} />
                     <div className="flex-1 min-w-[160px]">
                       <input aria-label="Persona o comercio" value={r.merchant} onChange={e => patchRow(g.key, i, { merchant: e.target.value })} className="w-full bg-transparent text-white text-sm rounded focus:outline-none focus:bg-white/5" />
+                      {r.pending && <p className="text-slate-400 text-xs">En tránsito: el banco aún no la confirma.</p>}
                       {r.doubt && <p className="text-yellow-400 text-xs">Ya hay otro del mismo monto ese día. Márcalo solo si es distinto.</p>}
                     </div>
                     <CategorySelect label={`Categoría de ${r.merchant}`} value={r.category} categories={categories} onCreate={createCategory} onChange={c => setCategory(r, c)}
@@ -317,7 +325,7 @@ export default function ImportarPage() {
       {!busy && groups.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={save} disabled={saving || missingAccount || missingDate || (!included.length && !balanceChanges)} className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white rounded-xl px-6 py-3 text-sm font-medium">
-            {saving ? 'Guardando...' : included.length ? `Guardar ${included.length} y actualizar la cuenta` : balanceChanges ? 'Actualizar el monto' : 'Todo está al día'}
+            {saving ? 'Guardando...' : included.length ? `Guardar ${included.length} y actualizar la cuenta` : balanceChanges ? 'Actualizar la cuenta' : 'Todo está al día'}
           </button>
           {missingAccount && <p className="text-yellow-400 text-sm">Escoge la cuenta para continuar.</p>}
           {missingDate && <p className="text-yellow-400 text-sm">Completa la fecha que falta.</p>}

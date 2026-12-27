@@ -1,7 +1,7 @@
 // Compara lo leído de fotos y PDF con lo que ya está guardado, para agregar solo lo nuevo.
 import { applyRules, type Rule } from '@/lib/rules'
 
-export type ReadTx = { date: string | null; amount: number; type: 'income' | 'expense'; description: string; reference?: string | null; payment_method: string; category?: string }
+export type ReadTx = { date: string | null; amount: number; type: 'income' | 'expense'; description: string; reference?: string | null; payment_method: string; category?: string; pending?: boolean }
 export type Statement = { last4: string | null; kind: 'card' | 'bank' | null; balance: number | null }
 export type ReadFile = { name: string; statement: Statement; transactions: ReadTx[] }
 export type SavedTx = { id: string; account_id: string | null; date: string; amount: number; type: string; merchant: string | null; description: string | null; category: string }
@@ -13,9 +13,13 @@ export const signed = (t: { amount: number; type: string }) => (t.type === 'inco
 
 /** Texto sin referencia, fecha pegada, puntos suspensivos ni espacios dobles. */
 export function cleanText(description: string): string {
-  return description.replace(/\s+/g, ' ').replace(/\s*\d{9,}\s*$/, '').replace(/\s*\(monto corregido.*$/, '').replace(/^\d{1,6}(\s+|$)/, '').replace(/[\s_]*(\.{2,}|…)\s*$/, '').trim()
+  return description.replace(/\s+/g, ' ').replace(/\s*\(en tránsito\)\s*$/i, '').replace(/(\.{2,}|…)\s*\d+\s*$/, '$1').replace(/\s*\d{9,}\s*$/, '').replace(/\s*\(monto corregido.*$/, '').replace(/^\d{1,6}(\s+|$)/, '').replace(/[\s_]*(\.{2,}|…)\s*$/, '').trim()
 }
-const refOf = (t: { description: string | null; reference?: string | null }) => t.reference || t.description?.match(/\d{9,}/)?.[0] || null
+type WithRef = { description: string | null; reference?: string | null }
+const refOf = (t: WithRef) => t.reference || t.description?.match(/\d{9,}/)?.[0] || t.description?.match(/(?:\.{2,}|…)\s*(\d{4,})\s*$/)?.[1] || t.description?.match(/^\s*(\d{4,6})(?:\s|$)/)?.[1] || null
+/** Compra que el banco todavía no confirma: al confirmarla le cambia la fecha y la referencia. */
+export const isPending = (t: { description: string | null; pending?: boolean }) => !!t.pending || /\(en tránsito\)\s*$|(\.{2,}|…)\s*0\s*$/i.test(t.description ?? '')
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
 const plain = (s: string) => cleanText(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 /** El banco corta los nombres: valen como iguales si uno es el comienzo del otro. */
@@ -30,7 +34,9 @@ type Comparable = { date: string | null; amount: number; type: string; descripti
 function match(a: Comparable, b: Comparable): 'same' | 'maybe' | null {
   if (a.type !== b.type || cents(a.amount) !== cents(b.amount)) return null
   const ra = refOf(a), rb = refOf(b)
-  if (ra && rb) return ra === rb ? 'same' : null
+  if (ra && rb && ra === rb) return 'same'
+  // Las referencias cortas pueden ser la fecha de la compra: solo las largas prueban que son distintos
+  if (ra && rb && ra.length >= 9 && rb.length >= 9) return null
   if (a.date && b.date && a.date !== b.date) return null
   if (sameText(a.description ?? '', b.description ?? '')) return 'same'
   return a.date && b.date ? 'maybe' : null
@@ -55,7 +61,7 @@ export function mergeFiles(files: ReadFile[]): ReadTx[] {
 }
 
 /** Separa lo nuevo de lo que ya está. Cada movimiento guardado solo puede tapar a uno leído. */
-export function findNew(read: ReadTx[], saved: SavedTx[], accountId: string): { fresh: (ReadTx & { doubt: boolean })[]; repeated: number } {
+export function findNew(read: ReadTx[], saved: SavedTx[], accountId: string): { fresh: (ReadTx & { doubt: boolean })[]; repeated: number; settled: { id: string; tx: ReadTx }[] } {
   const pool = saved.filter(s => s.account_id === accountId || s.account_id === null)
   const pending = new Set(read)
   let repeated = 0
@@ -64,12 +70,23 @@ export function findNew(read: ReadTx[], saved: SavedTx[], accountId: string): { 
     const i = pool.findIndex(s => match(t, s) === 'same' && (t.date || (refOf(t) && refOf(s))))
     if (i >= 0) { pool.splice(i, 1); pending.delete(t); repeated++ }
   }
+  // Compras en tránsito que el banco ya confirmó: se actualizan, no se agregan otra vez
+  const settled: { id: string; tx: ReadTx }[] = []
+  for (const t of pending) {
+    if (!t.date || isPending(t)) continue
+    const i = pool.findIndex(s => {
+      if (!isPending(s) || s.type !== t.type || cents(s.amount) !== cents(t.amount) || !sameText(s.description ?? '', t.description)) return false
+      const d = daysBetween(s.date, t.date!)
+      return d >= -1 && d <= 7
+    })
+    if (i >= 0) { settled.push({ id: pool[i].id, tx: t }); pool.splice(i, 1); pending.delete(t); repeated++ }
+  }
   const fresh = [...pending].map(t => {
     const i = pool.findIndex(s => { const m = match(t, s); return m === 'maybe' || (m === 'same' && !t.date) })
     if (i >= 0) pool.splice(i, 1)
     return { ...t, doubt: i >= 0 }
   })
-  return { fresh, repeated }
+  return { fresh, repeated, settled }
 }
 
 /** Movimientos que todo banco dominicano escribe igual. */
@@ -117,4 +134,19 @@ export function assignAccounts(files: ReadFile[], accounts: Account[]): (string 
 export function expectedBalance(account: Account, rows: NewTx[], saved: SavedTx[]): number {
   const first = saved.filter(s => s.account_id === account.id).reduce((m, s) => !m || s.date < m ? s.date : m, '')
   return cents(account.balance) + rows.filter(r => r.include && (r.date ?? '9999') >= first).reduce((s, r) => s + signed(r), 0)
+}
+
+/** Si la diferencia con el banco es justo uno o dos de los nuevos, el banco ya los tenía contados en el monto anterior. */
+export function alreadyCounted(rows: NewTx[], diff: number): NewTx[] {
+  const list = rows.filter(r => r.include)
+  const one = list.find(r => signed(r) === -diff)
+  if (one) return [one]
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (signed(list[i]) + signed(list[j]) === -diff) return [list[i], list[j]]
+  return []
+}
+
+/** Texto que se guarda: con su referencia, o marcado si sigue en tránsito. */
+export function savedDescription(t: ReadTx): string {
+  if (isPending(t)) return `${t.description} (en tránsito)`
+  return t.reference && !t.description.includes(t.reference) ? `${t.description} ${t.reference}` : t.description
 }
