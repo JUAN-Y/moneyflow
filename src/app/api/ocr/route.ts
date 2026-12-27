@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import zlib from 'zlib'
 import { isCardLine } from '@/lib/accounts'
-import { GEMINI_MODEL } from '@/lib/gemini'
+import { GEMINI_FALLBACKS } from '@/lib/gemini'
 
 export const maxDuration = 60
 
@@ -280,18 +280,30 @@ async function readWithGemini(base64Data: string, mediaType: string): Promise<{ 
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY
   if (!apiKey) throw new Error('Falta la clave GOOGLE_GENERATIVE_AI_API_KEY en Vercel para poder leer fotos.')
 
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({
-      contents: [{ parts: [{ inline_data: { mime_type: mediaType, data: base64Data } }, { text: PROMPT }] }],
-      generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
-    }),
+  const body = JSON.stringify({
+    contents: [{ parts: [{ inline_data: { mime_type: mediaType, data: base64Data } }, { text: PROMPT }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
   })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw Object.assign(new Error(err?.error?.message || `Gemini respondió ${res.status}`), { quota: res.status === 429 })
+  let res: Response | null = null
+  let limited = false
+  let detail = ''
+  for (const model of GEMINI_FALLBACKS) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body, signal: AbortSignal.timeout(18000),
+      })
+      if (r.ok) { res = r; break }
+      const err = await r.json().catch(() => ({}))
+      detail = err?.error?.message || `Gemini respondió ${r.status}`
+      // Clave o imagen inválida: otro modelo no lo arregla
+      if (![404, 429, 500, 502, 503, 504].includes(r.status)) throw Object.assign(new Error(detail), { final: true })
+      if (r.status !== 404) limited = true
+    } catch (e) {
+      if ((e as { final?: boolean }).final) throw e
+      limited = true
+    }
   }
+  if (!res) throw Object.assign(new Error(limited ? 'La IA de Google está muy ocupada ahora mismo.' : detail), { quota: limited })
   const data = await res.json()
   const parts: { text?: string; thought?: boolean }[] = data?.candidates?.[0]?.content?.parts ?? []
   const text = parts.filter(p => !p.thought).map(p => p.text ?? '').join('')

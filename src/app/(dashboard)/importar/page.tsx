@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import CategorySelect from '@/components/CategorySelect'
@@ -8,9 +8,9 @@ import { isInternal } from '@/lib/categories'
 import { ruleKey, type Rule } from '@/lib/rules'
 import { assignAccounts, classify, cleanText, expectedBalance, findNew, mergeFiles, type Account, type NewTx, type ReadFile, type SavedTx } from '@/lib/reconcile'
 import { useCategories } from '@/lib/useCategories'
-import { Check, Clock, FileText, Image as ImageIcon, Upload, X } from 'lucide-react'
+import { Check, Clock, FileText, Image as ImageIcon, RotateCw, Upload, X } from 'lucide-react'
 
-type QueueItem = { name: string; status: 'pending' | 'processing' | 'waiting' | 'done' | 'error'; message?: string }
+type QueueItem = { id: number; file: File; status: 'pending' | 'processing' | 'waiting' | 'done' | 'error'; message?: string; read?: ReadFile }
 type Group = { key: string; files: ReadFile[]; accountId: string; rows: NewTx[]; repeated: number; bank: string }
 
 const PAGE = 1000
@@ -18,10 +18,16 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const money = (c: number) => `${c < 0 ? '-' : ''}RD$ ${(Math.abs(c) / 100).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const toCents = (s: string) => { const n = parseFloat(s.replace(/,/g, '')); return Number.isFinite(n) ? Math.round(n * 100) : null }
 const FIELD = 'bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500'
+const WAIT_SECONDS = 25
+const rowKey = (r: NewTx) => r.reference || `${r.date}|${r.type}|${r.amount}|${r.description}`
 const GENERIC = ['TRANSFERENCIA', 'SIN DESCRIPCIÓN', '']
 
 export default function ImportarPage() {
-  const [queue, setQueue] = useState<QueueItem[]>([])
+  const [queue, setQueueState] = useState<QueueItem[]>([])
+  // La cola también vive en una referencia para poder agregar fotos mientras se leen otras
+  const queueRef = useRef<QueueItem[]>([])
+  const running = useRef(false)
+  const nextId = useRef(1)
   const [groups, setGroups] = useState<Group[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [saved, setSaved] = useState<SavedTx[]>([])
@@ -57,10 +63,11 @@ export default function ImportarPage() {
           return { name: file.name, statement: data.statement ?? { last4: null, kind: null, balance: null }, transactions: data.transactions }
         }
         if (res.status === 429 && attempt < 3) {
-          report({ status: 'waiting', message: 'La IA llegó a su límite por minuto. Se reintenta solo en un minuto.' })
-          await sleep(65000)
+          report({ status: 'waiting', message: `La IA de Google está ocupada. Se reintenta sola en ${WAIT_SECONDS} segundos.` })
+          await sleep(WAIT_SECONDS * 1000)
           continue
         }
+        if (res.status === 504) { report({ status: 'error', message: 'La lectura tardó demasiado. Toca reintentar.' }); return null }
         report({ status: 'error', message: data.error || `Error ${res.status}` })
         return null
       } catch {
@@ -71,17 +78,51 @@ export default function ImportarPage() {
     return null
   }
 
-  async function start(files: File[]) {
-    if (!files.length || busy) return
-    setBusy(true); setError(''); setDone([]); setGroups([]); setLearned({})
-    setQueue(files.map(f => ({ name: f.name, status: 'pending' })))
+  function setQueue(change: (q: QueueItem[]) => QueueItem[]) {
+    queueRef.current = change(queueRef.current)
+    setQueueState(queueRef.current)
+  }
+  const patchItem = (id: number, p: Partial<QueueItem>) => setQueue(q => q.map(x => x.id === id ? { ...x, ...p } : x))
 
-    const read: ReadFile[] = []
-    for (let i = 0; i < files.length; i++) {
-      const r = await readFile(files[i], p => setQueue(q => q.map((x, j) => j === i ? { ...x, ...p } : x)))
-      if (r) read.push(r)
+  function addFiles(files: File[]) {
+    const ok = files.filter(f => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name))
+    if (files.length && !ok.length) setError('Solo se pueden subir fotos o PDF.')
+    if (!ok.length || saving) return
+    setError(''); setDone([])
+    setQueue(q => [...q, ...ok.map(file => ({ id: nextId.current++, file, status: 'pending' as const }))])
+    run()
+  }
+
+  function retry(id: number) { patchItem(id, { status: 'pending', message: undefined }); run() }
+
+  async function removeFile(id: number) {
+    setQueue(q => q.filter(x => x.id !== id))
+    if (!running.current) await compare()
+  }
+
+  function reset() { setQueue(() => []); setGroups([]); setLearned({}); setError('') }
+
+  async function run() {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    let next: QueueItem | undefined
+    while ((next = queueRef.current.find(q => q.status === 'pending'))) {
+      const { id, file } = next
+      const read = await readFile(file, p => patchItem(id, p))
+      if (read) patchItem(id, { read })
     }
+    await compare()
+    running.current = false
+    setBusy(false)
+    // Por si soltaron otra foto justo mientras se comparaba
+    if (queueRef.current.some(q => q.status === 'pending')) run()
+  }
 
+  /** Compara todo lo leído con lo guardado, sin perder lo que ya corregiste en pantalla. */
+  async function compare() {
+    const read = queueRef.current.flatMap(q => q.read ? [q.read] : [])
+    if (!read.length) { setGroups([]); return }
     const acc = await supabase.from('accounts').select('id,name,balance,type').order('created_at')
     const rls = await supabase.from('category_rules').select('keyword,category')
     const txs: SavedTx[] = []
@@ -92,17 +133,39 @@ export default function ImportarPage() {
       txs.push(...data)
       if (data.length < PAGE) break
     }
-    setBusy(false)
     // Sin lo guardado no se pueden detectar repetidos: mejor no seguir
-    if (failed) { setError('No se pudo comparar con lo que ya tienes guardado. Intenta otra vez.'); return }
+    if (failed) { setGroups([]); setError('No se pudo comparar con lo que ya tienes guardado. Intenta otra vez.'); return }
 
     const list = (acc.data ?? []) as Account[]
+    const known = (rls.data ?? []) as Rule[]
     const ids = assignAccounts(read, list)
     const byAccount = new Map<string, ReadFile[]>()
     read.forEach((f, i) => { const k = ids[i] ?? `?${f.statement.last4 ?? ''}${f.statement.kind ?? ''}`; byAccount.set(k, [...(byAccount.get(k) ?? []), f]) })
-    setAccounts(list); setSaved(txs); setRules((rls.data ?? []) as Rule[])
-    setGroups([...byAccount].map(([k, fs]) => build(fs, k.startsWith('?') ? '' : k, k, list, txs, (rls.data ?? []) as Rule[])))
+    setAccounts(list); setSaved(txs); setRules(known)
+    setGroups(before => {
+      const edited = new Map<string, NewTx>(before.flatMap(g => g.rows.map(r => [rowKey(r), r] as const)))
+      return [...byAccount].map(([k, fs]) => {
+        const old = before.find(g => g.key === k)
+        const g = build(fs, k.startsWith('?') ? old?.accountId ?? '' : k, k, list, txs, known)
+        return {
+          ...g, bank: g.bank || old?.bank || '',
+          rows: g.rows.map(r => { const e = edited.get(rowKey(r)); return e ? { ...r, merchant: e.merchant, category: e.category, include: e.include, date: r.date ?? e.date } : r }),
+        }
+      })
+    })
   }
+
+  // Soltar o pegar fotos en cualquier parte de la página, las veces que haga falta
+  const addRef = useRef(addFiles)
+  useEffect(() => { addRef.current = addFiles })
+  useEffect(() => {
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); setDragOver(true) } }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragOver(false) }
+    const drop = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); setDragOver(false); addRef.current(Array.from(e.dataTransfer.files)) } }
+    const paste = (e: ClipboardEvent) => { const f = Array.from(e.clipboardData?.files ?? []); if (f.length) { e.preventDefault(); addRef.current(f) } }
+    window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop); window.addEventListener('paste', paste)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); window.removeEventListener('paste', paste) }
+  }, [])
 
   const patchGroup = (key: string, change: (g: Group) => Group) => setGroups(gs => gs.map(g => g.key === key ? change(g) : g))
   const patchRow = (key: string, i: number, p: Partial<NewTx>) => patchGroup(key, g => ({ ...g, rows: g.rows.map((r, j) => j === i ? { ...r, ...p } : r) }))
@@ -148,38 +211,46 @@ export default function ImportarPage() {
       const { error } = await supabase.from('category_rules').upsert(news, { onConflict: 'user_id,keyword' })
       if (error) problems.push('No se pudieron recordar las categorías que cambiaste.')
     }
-    setSaving(false); setGroups([]); setQueue([]); setDone(report); setError(problems.join(' '))
+    setSaving(false); reset(); setDone(report); setError(problems.join(' '))
   }
 
   const picker = (text: string, className: string) => (
     <label className={className}>
       <Upload size={16} /> {text}
-      <input type="file" accept="image/*,.pdf" multiple className="sr-only" onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ''; start(f) }} />
+      <input type="file" accept="image/*,.pdf" multiple className="sr-only" onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(f) }} />
     </label>
   )
 
   return (
     <div className="space-y-6">
-      {queue.length === 0 ? (
-        <div onDrop={e => { e.preventDefault(); setDragOver(false); start(Array.from(e.dataTransfer.files)) }} onDragOver={e => { e.preventDefault(); setDragOver(true) }} onDragLeave={() => setDragOver(false)}
-          className={`border-2 border-dashed rounded-2xl p-8 sm:p-12 text-center transition-colors ${dragOver ? 'border-emerald-400 bg-emerald-500/5' : 'border-white/10'}`}>
-          <div className="flex justify-center gap-4 mb-4 text-slate-500"><ImageIcon size={36} /><FileText size={36} /></div>
-          <p className="text-white font-medium mb-1">Sube las capturas de tu banco o el PDF</p>
-          <p className="text-slate-400 text-sm mb-5 max-w-md mx-auto">Incluye la pantalla donde sale el balance y todas las que hagan falta hasta el último movimiento que ya tienes. Lo repetido se salta solo.</p>
-          {picker('Seleccionar archivos', 'inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-sm cursor-pointer font-medium focus-within:ring-2 focus-within:ring-white')}
+      <div className={`border-2 border-dashed rounded-2xl text-center transition-colors ${queue.length ? 'p-5' : 'p-8 sm:p-12'} ${dragOver ? 'border-emerald-400 bg-emerald-500/10' : 'border-white/10'}`}>
+        {queue.length === 0 && (
+          <>
+            <div className="flex justify-center gap-4 mb-4 text-slate-500"><ImageIcon size={36} /><FileText size={36} /></div>
+            <p className="text-white font-medium mb-1">Arrastra las capturas de tu banco o el PDF</p>
+            <p className="text-slate-400 text-sm mb-5 max-w-md mx-auto">Incluye la pantalla donde sale el balance y todas las que hagan falta hasta el último movimiento que ya tienes. Lo repetido se salta solo.</p>
+          </>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {queue.length > 0 && <p className="text-slate-300 text-sm">{dragOver ? 'Suéltalas aquí' : 'Arrastra más fotos cuando quieras, o'}</p>}
+          {picker(queue.length ? 'Agregar más' : 'Seleccionar archivos', 'inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-sm cursor-pointer font-medium focus-within:ring-2 focus-within:ring-white')}
         </div>
-      ) : (
+      </div>
+
+      {queue.length > 0 && (
         <div className="bg-white/5 border border-white/5 rounded-2xl">
           <div className="flex items-center justify-between gap-3 p-4">
             <p className="text-white font-medium" aria-live="polite">{busy ? 'Leyendo tus archivos...' : `${queue.filter(q => q.status === 'done').length} de ${queue.length} archivos leídos`}</p>
-            {!busy && picker('Subir otros', 'flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white px-3 py-2 rounded-lg text-sm cursor-pointer focus-within:ring-2 focus-within:ring-white')}
+            {!busy && <button type="button" onClick={reset} className="text-slate-400 hover:text-white text-sm underline">Empezar de nuevo</button>}
           </div>
           <ul className="divide-y divide-white/5 border-t border-white/5">
-            {queue.map((q, i) => (
-              <li key={i} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+            {queue.map(q => (
+              <li key={q.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
                 {q.status === 'done' ? <Check size={14} className="text-emerald-400" /> : q.status === 'error' ? <X size={14} className="text-red-400" /> : <Clock size={14} className={q.status === 'pending' ? 'text-slate-600' : 'text-yellow-400'} />}
-                <span className="text-slate-300 truncate flex-1 min-w-0">{q.name}</span>
+                <span className="text-slate-300 truncate flex-1 min-w-[120px]">{q.file.name}</span>
                 <span className={q.status === 'error' ? 'text-red-400' : 'text-slate-500'}>{q.message ?? (q.status === 'processing' ? 'Leyendo...' : 'En espera')}</span>
+                {q.status === 'error' && <button type="button" onClick={() => retry(q.id)} className="flex items-center gap-1 bg-white/10 hover:bg-white/15 text-white rounded-lg px-3 py-1.5"><RotateCw size={14} /> Reintentar</button>}
+                {q.status !== 'processing' && q.status !== 'waiting' && <button type="button" aria-label={`Quitar ${q.file.name}`} onClick={() => removeFile(q.id)} className="p-2 text-slate-500 hover:text-white"><X size={14} /></button>}
               </li>
             ))}
           </ul>
