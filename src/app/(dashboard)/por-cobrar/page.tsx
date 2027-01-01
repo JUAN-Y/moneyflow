@@ -5,6 +5,8 @@ import { createClient } from '@/lib/supabase/client'
 import EditButton from '@/components/EditButton'
 import { RECEIVABLE_FIELDS } from '@/lib/fields'
 import { localDate } from '@/lib/dates'
+import { LoanList, useLoans } from '@/components/Loans'
+import { owedTotal } from '@/lib/loans'
 import { Check, HandCoins, Plus } from 'lucide-react'
 
 const INPUT = 'bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500'
@@ -36,7 +38,8 @@ export default function PorCobrarPage() {
       .then(({ data }) => { if (data) setItems(data) })
   }, [supabase])
 
-  const total = items.reduce((s, i) => s + Number(i.amount), 0)
+  const loans = useLoans(supabase)
+  const total = items.reduce((s, i) => s + Number(i.amount), 0) + owedTotal(loans)
 
   async function add(e: React.FormEvent) {
     e.preventDefault()
@@ -68,6 +71,8 @@ export default function PorCobrarPage() {
         </div>
       </div>
 
+      <LoanList loans={loans} />
+
       <form onSubmit={add} className="bg-white/5 border border-white/5 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <input aria-label="Quién te debe" value={name} onChange={e => setName(e.target.value)} required placeholder="Quién te debe" className={INPUT} />
         <input aria-label="Monto en RD$" type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} required placeholder="Monto RD$" className={INPUT} />
@@ -80,7 +85,7 @@ export default function PorCobrarPage() {
 
       <div className="bg-white/5 border border-white/5 rounded-2xl overflow-hidden divide-y divide-white/5">
         {items.length === 0 ? (
-          <p className="p-8 text-center text-slate-500 text-sm">Nadie te debe por ahora.</p>
+          <p className="p-8 text-center text-slate-500 text-sm">{loans?.length ? 'No hay otros cobros anotados.' : 'Nadie te debe por ahora.'}</p>
         ) : items.map(i => {
           const r = reminder(i.due_date)
           return (

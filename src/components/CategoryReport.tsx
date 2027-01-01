@@ -67,8 +67,9 @@ export default function CategoryReport({ type }: { type: 'income' | 'expense' })
   const shown = month ? items.filter(t => t.date.startsWith(month)) : items
   const total = shown.reduce((s, t) => s + cents(t), 0)
   const map = new Map<string, Movement[]>()
+  if (income && status === 'ready') [...['Clientes', 'Salario', 'Freelance'].filter(c => categories.includes(c)), ...items.map(t => t.category)].forEach(c => map.set(c, []))
   shown.forEach(t => map.set(t.category, [...(map.get(t.category) ?? []), t]))
-  const groups = [...map].map(([name, rows]) => ({ name, rows, sum: rows.reduce((s, t) => s + cents(t), 0) })).sort((a, b) => b.sum - a.sum)
+  const groups = [...map].map(([name, rows]) => ({ name, rows, sum: rows.reduce((s, t) => s + cents(t), 0) })).sort((a, b) => b.sum - a.sum || a.name.localeCompare(b.name, 'es'))
   const Icon = income ? TrendingUp : TrendingDown
 
   return (
@@ -117,18 +118,18 @@ export default function CategoryReport({ type }: { type: 'income' | 'expense' })
             const pct = total ? g.sum / total * 100 : 0
             return (
               <li key={g.name} className="bg-white/5 border border-white/5 rounded-2xl">
-                <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? open.filter(o => o !== g.name) : [...open, g.name])} className="w-full text-left p-4 rounded-2xl hover:bg-white/5">
+                <button type="button" disabled={!g.rows.length} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? open.filter(o => o !== g.name) : [...open, g.name])} className="w-full text-left p-4 rounded-2xl hover:bg-white/5 disabled:opacity-50">
                   <span className="flex items-center gap-3">
                     <span className="flex-1 min-w-0">
                       <span className={`block font-medium truncate ${g.name === 'Sin clasificar' ? 'text-yellow-400' : 'text-white'}`}>{g.name}</span>
-                      <span className="block text-slate-500 text-xs">{g.rows.length} movimiento{g.rows.length === 1 ? '' : 's'} · {pct < 1 ? 'menos de 1' : Math.round(pct)}%</span>
+                      <span className="block text-slate-500 text-xs">{g.rows.length ? `${g.rows.length} movimiento${g.rows.length === 1 ? '' : 's'} · ${pct < 1 ? 'menos de 1' : Math.round(pct)}%` : month ? 'Sin movimientos este mes' : 'Sin movimientos'}</span>
                     </span>
                     <span className={`font-semibold flex-shrink-0 ${income ? 'text-emerald-400' : 'text-red-400'}`}>{money(g.sum)}</span>
                     <ChevronDown size={18} className={`text-slate-500 flex-shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                   </span>
                   <span className="block w-full bg-white/10 rounded-full h-1.5 mt-3"><span className={`block h-1.5 rounded-full ${income ? 'bg-emerald-500' : 'bg-red-500'}`} style={{ width: `${pct}%` }} /></span>
                 </button>
-                {isOpen && (
+                {isOpen && g.rows.length > 0 && (
                   <div className="p-3 pt-0">
                     <MovementsTable simple items={g.rows} accounts={accounts} fields={transactionFields(accounts)} categories={categories} onCreateCategory={createCategory} fileName={g.name} onChanged={load} />
                   </div>

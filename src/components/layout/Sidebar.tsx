@@ -5,13 +5,14 @@ import { usePathname } from 'next/navigation'
 import {
   LayoutDashboard, Landmark, TrendingUp, CreditCard,
   HandCoins, Wallet, PiggyBank, Target, History,
-  Bot, Settings, HandHeart, ChevronLeft, ChevronDown, Tags, Upload
+  Bot, Check, Settings, HandHeart, ChevronLeft, ChevronDown, Tags, Upload
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 
 const navItems = [
   { href: '/dashboard',      label: 'Dashboard',     icon: LayoutDashboard },
   { href: '/cuentas',        label: 'Cuentas',       icon: Landmark },
+  { href: '/conciliacion',   label: 'Reportes y conciliaciones', icon: Check },
   { href: '/ingresos',       label: 'Ingresos',      icon: TrendingUp },
   { href: '/gastos',         label: 'Gastos',        icon: CreditCard },
   { href: '/prestamos',      label: 'Préstamos',     icon: HandCoins },
@@ -25,16 +26,21 @@ const navItems = [
   { href: '/ajustes',        label: 'Ajustes',       icon: Settings },
 ]
 
+const IN_ACCOUNTS = ['/conciliacion', '/ingresos', '/gastos', '/por-cobrar', '/prestamos', '/deudas']
+
 export default function Sidebar() {
   const pathname = usePathname()
-  const [collapsed, setCollapsed] = useState(false)
+  const [choice, setCollapsed] = useState<boolean | null>(null)
+  // En el celular empieza encogido
+  const small = useSyncExternalStore(() => () => {}, () => window.innerWidth < 768, () => false)
+  const collapsed = choice ?? small
   const inAccounts = pathname.startsWith('/cuentas')
-  const [accountsOpen, setAccountsOpen] = useState(inAccounts)
+  const [accountsOpen, setAccountsOpen] = useState(true)
   const onCategories = pathname === '/cuentas/categorias'
 
   return (
-    <aside className={`relative flex flex-col bg-[#0f1923] border-r border-white/5 transition-all duration-300 ${collapsed ? 'w-16' : 'w-64'}`}>
-      <div className="flex items-center gap-3 px-4 py-5 border-b border-white/5">
+    <aside className={`relative flex flex-col bg-[#0f1923] border-r border-white/5 transition-all duration-300 ${collapsed ? 'w-12 md:w-16' : 'w-64'}`}>
+      <div className="flex items-center gap-3 px-2 md:px-4 py-5 border-b border-white/5">
         <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center font-bold text-white text-sm flex-shrink-0">M</div>
         {!collapsed && (
           <div>
@@ -44,18 +50,19 @@ export default function Sidebar() {
         )}
       </div>
 
-      <nav className="flex-1 py-4 space-y-0.5 px-2 overflow-y-auto">
+      <nav className="flex-1 py-4 space-y-0.5 px-1 md:px-2 overflow-y-auto">
         {navItems.map(({ href, label, icon: Icon }) => {
           const active = (pathname === href || pathname.startsWith(href + '/')) && !(href === '/cuentas' && onCategories)
           const link = (
             <Link key={href} href={href}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+              className={`flex items-center gap-3 px-2.5 md:px-3 py-2.5 rounded-lg text-sm transition-colors ${
                 active ? 'bg-emerald-500/10 text-emerald-400 font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white'
               }`}>
               <Icon size={18} className="flex-shrink-0" />
               {!collapsed && <span>{label}</span>}
             </Link>
           )
+          if (!collapsed && IN_ACCOUNTS.includes(href)) return null
           if (href !== '/cuentas') return link
           return (
             <div key={href}>
@@ -68,6 +75,14 @@ export default function Sidebar() {
                   </button>
                 )}
               </div>
+              {accountsOpen && !collapsed && IN_ACCOUNTS.map(h => {
+                const { label, icon: SubIcon } = navItems.find(n => n.href === h)!
+                return (
+                  <Link key={h} href={h} className={`flex items-center gap-3 ml-6 mt-0.5 px-3 py-2 rounded-lg text-sm transition-colors ${pathname === h || pathname.startsWith(h + '/') ? 'bg-emerald-500/10 text-emerald-400 font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
+                    <SubIcon size={16} className="flex-shrink-0" /> {label}
+                  </Link>
+                )
+              })}
               {accountsOpen && !collapsed && (
                 <Link href="/cuentas/categorias" className={`flex items-center gap-3 ml-6 mt-0.5 px-3 py-2 rounded-lg text-sm transition-colors ${onCategories ? 'bg-emerald-500/10 text-emerald-400 font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
                   <Tags size={16} className="flex-shrink-0" /> Categorías

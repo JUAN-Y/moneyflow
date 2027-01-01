@@ -50,6 +50,8 @@ export default function CuentasPage() {
         <p className="text-emerald-400 text-sm mt-1">{accounts.length} cuenta{accounts.length !== 1 ? 's' : ''}</p>
       </div>
 
+      <Link href="/conciliacion" className="inline-block bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl px-4 py-2.5 text-sm font-medium transition-colors">Conciliación</Link>
+
       {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

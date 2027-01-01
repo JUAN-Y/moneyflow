@@ -171,3 +171,48 @@ drop trigger if exists transactions_ponen_ambito on public.transactions;
 create trigger transactions_ponen_ambito
   before insert on public.transactions
   for each row execute function public.poner_ambito();
+
+-- Comprobante de cada movimiento y conciliaciones por mes
+create table if not exists public.proofs (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid references auth.users on delete cascade not null default auth.uid(),
+  sha text not null,
+  kind text not null check (kind in ('statement','photo','pdf')),
+  name text,
+  created_at timestamp with time zone default now(),
+  unique (user_id, sha, kind)
+);
+create table if not exists public.tx_proofs (
+  tx_id uuid references public.transactions on delete cascade primary key,
+  user_id uuid references auth.users on delete cascade not null default auth.uid(),
+  proof_id uuid references public.proofs on delete cascade not null,
+  page int, top double precision, bottom double precision
+);
+create table if not exists public.conciliations (
+  account_id uuid references public.accounts on delete cascade not null,
+  month text not null,
+  user_id uuid references auth.users on delete cascade not null default auth.uid(),
+  matched int not null, missing int not null, extra int not null, cents bigint not null,
+  done_at timestamp with time zone default now(),
+  primary key (account_id, month)
+);
+alter table public.proofs enable row level security;
+alter table public.tx_proofs enable row level security;
+alter table public.conciliations enable row level security;
+grant select, insert, update, delete on public.proofs, public.tx_proofs, public.conciliations to authenticated;
+
+drop policy if exists "Users own their proofs" on public.proofs;
+create policy "Users own their proofs" on public.proofs for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users own their tx_proofs" on public.tx_proofs;
+create policy "Users own their tx_proofs" on public.tx_proofs for all to authenticated using (auth.uid() = user_id)
+  with check (auth.uid() = user_id and exists (select 1 from public.transactions t where t.id = tx_id and t.user_id = auth.uid()) and exists (select 1 from public.proofs p where p.id = proof_id and p.user_id = auth.uid()));
+drop policy if exists "Users own their conciliations" on public.conciliations;
+create policy "Users own their conciliations" on public.conciliations for all to authenticated using (auth.uid() = user_id)
+  with check (auth.uid() = user_id and exists (select 1 from public.accounts a where a.id = account_id and a.user_id = auth.uid()));
+
+-- Archivos privados: cada quien entra solo a su carpeta
+insert into storage.buckets (id, name, public, file_size_limit) values ('comprobantes', 'comprobantes', false, 8388608) on conflict (id) do nothing;
+drop policy if exists "Cada quien sus comprobantes" on storage.objects;
+create policy "Cada quien sus comprobantes" on storage.objects for all to authenticated
+  using (bucket_id = 'comprobantes' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'comprobantes' and (storage.foldername(name))[1] = auth.uid()::text);

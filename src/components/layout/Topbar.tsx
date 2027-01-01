@@ -9,7 +9,7 @@ const titles: Record<string, string> = {
   '/dashboard': 'Dashboard', '/cuentas': 'Cuentas', '/cuentas/categorias': 'Categorías', '/ingresos': 'Ingresos',
   '/gastos': 'Gastos', '/prestamos': 'Préstamos', '/deudas': 'Deudas',
   '/por-cobrar': 'Por cobrar', '/presupuesto': 'Presupuesto', '/metas': 'Metas', '/historial': 'Historial',
-  '/importar': 'Importar', '/moneyflow-ai': 'MoneyFlow AI', '/ajustes': 'Ajustes',
+  '/importar': 'Importar', '/conciliacion': 'Reportes y conciliaciones', '/moneyflow-ai': 'MoneyFlow AI', '/ajustes': 'Ajustes',
 }
 
 const PAGES = [
@@ -18,7 +18,7 @@ const PAGES = [
   { label: 'Préstamos', href: '/prestamos' }, { label: 'Deudas', href: '/deudas' },
   { label: 'Por cobrar', href: '/por-cobrar' },
   { label: 'Presupuesto', href: '/presupuesto' }, { label: 'Metas', href: '/metas' },
-  { label: 'Historial', href: '/historial' }, { label: 'Importar', href: '/importar' },
+  { label: 'Historial', href: '/historial' }, { label: 'Importar', href: '/importar' }, { label: 'Reportes y conciliaciones', href: '/conciliacion' },
   { label: 'MoneyFlow AI', href: '/moneyflow-ai' },
 ]
 
@@ -26,7 +26,7 @@ export default function Topbar() {
   const pathname = usePathname()
   const router = useRouter()
   const supabase = createClient()
-  const title = titles[pathname] ?? (pathname.startsWith('/cuentas/') ? 'Movimientos de la cuenta' : 'MoneyFlow')
+  const title = titles[pathname] ?? (pathname.startsWith('/conciliacion') ? 'Reportes y conciliaciones' : pathname.startsWith('/cuentas/') ? 'Movimientos de la cuenta' : 'MoneyFlow')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [userMenu, setUserMenu] = useState(false)
@@ -59,15 +59,15 @@ export default function Topbar() {
   }
 
   return (
-    <header className="h-16 bg-[#0f1923] border-b border-white/5 flex items-center justify-between px-6 flex-shrink-0">
-      <h1 className="text-white font-semibold text-lg">{title}</h1>
+    <header className="h-16 bg-[#0f1923] border-b border-white/5 flex items-center justify-between gap-2 px-3 md:px-6 flex-shrink-0">
+      <h1 className="text-white font-semibold text-base md:text-lg truncate">{title}</h1>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 md:gap-4 flex-shrink-0">
         <div className="relative" ref={ref}>
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input type="text" value={query} onChange={e => { setQuery(e.target.value); setOpen(true) }}
             onFocus={() => setOpen(true)} placeholder="Buscar..."
-            className="bg-white/5 border border-white/10 rounded-lg pl-9 pr-8 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 w-52" />
+            className="bg-white/5 border border-white/10 rounded-lg pl-9 pr-2 md:pr-8 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 w-28 md:w-52" />
           {query && <button onClick={() => { setQuery(''); setOpen(false) }} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"><X size={14} /></button>}
           {open && results.length > 0 && (
             <div className="absolute top-full mt-2 w-full bg-[#0f1923] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden">

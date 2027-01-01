@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { loadLoans, owedTotal } from '@/lib/loans'
 import { TrendingUp, TrendingDown, Wallet, Landmark, CreditCard, AlertCircle, HandCoins, PiggyBank, ArrowUpRight } from 'lucide-react'
 import DashboardSections from '@/components/DashboardSections'
 import { isCard } from '@/lib/accounts'
@@ -26,7 +27,7 @@ export default async function DashboardPage() {
   const monthExpenses = transactions?.filter(t => t.type === 'expense' && !isInternal(t.category)).reduce((s, t) => s + Number(t.amount), 0) ?? 0
   const totalDebt = debts?.reduce((s, d) => s + Number(d.remaining_amount), 0) ?? 0
   const totalSavings = goals?.reduce((s, g) => s + Number(g.current_amount), 0) ?? 0
-  const totalReceivable = receivables?.reduce((s, r) => s + Number(r.amount), 0) ?? 0
+  const totalReceivable = (receivables?.reduce((s, r) => s + Number(r.amount), 0) ?? 0) + owedTotal(await loadLoans(supabase))
   // El balance de cada cuenta ya incluye lo que entró y salió: sumarlo otra vez lo contaba doble
   const netBalance = totalBalance + totalReceivable - totalDebt
 
@@ -49,7 +50,7 @@ export default async function DashboardPage() {
         <div className="flex items-start justify-between mb-4">
           <div>
             <p className="text-slate-400 text-sm mb-1">Balance Neto Real</p>
-            <p className="text-white text-4xl font-bold">{fmt(netBalance)}</p>
+            <p className="text-white text-2xl md:text-4xl font-bold">{fmt(netBalance)}</p>
             <p className="text-slate-500 text-xs mt-1">Cuentas + Te deben − Deudas</p>
           </div>
           <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium ${

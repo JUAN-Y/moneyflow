@@ -2,10 +2,12 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import CheckFilter from '@/components/CheckFilter'
+import Proof from '@/components/Proof'
 import CategorySelect from '@/components/CategorySelect'
 import type { CreateCategory } from '@/lib/useCategories'
 import EditButton, { type Field } from '@/components/EditButton'
-import { ArrowDown, ArrowUp, ChevronDown, Download, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Download, Search, X } from 'lucide-react'
 
 export type Movement = {
   id: string; merchant: string | null; description: string | null; amount: number; type: string
@@ -34,27 +36,6 @@ const money = (c: number) => `${c < 0 ? '-' : ''}${(Math.abs(c) / 100).toLocaleS
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const CONTROL = 'bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500'
 const CELL = 'bg-transparent hover:bg-white/5 border border-transparent hover:border-white/10 rounded-md px-1.5 py-1 text-sm text-slate-200 focus:outline-none focus:border-emerald-500 max-w-[210px]'
-
-/** Lista con casillas, como el filtro de una columna de Excel. */
-function CheckFilter({ label, options, picked, onChange }: { label: string; options: [string, number][]; picked: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <details className="relative" onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false }}
-      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false }}>
-      <summary className={`${CONTROL} flex items-center gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden ${picked.length ? 'border-emerald-500 text-emerald-400' : ''}`}>
-        {label}{picked.length > 0 && ` (${picked.length})`} <ChevronDown size={14} />
-      </summary>
-      <div tabIndex={-1} className="absolute left-0 z-30 mt-1 w-72 max-w-[80vw] max-h-80 overflow-y-auto bg-[#0f1923] border border-white/10 rounded-xl shadow-xl p-2">
-        <button type="button" onClick={() => onChange([])} className="w-full text-left px-2 py-1.5 text-emerald-400 text-sm hover:underline">Mostrar todo</button>
-        {options.map(([name, n]) => (
-          <label key={name} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/5 text-sm text-slate-200 cursor-pointer">
-            <input type="checkbox" checked={picked.includes(name)} onChange={() => onChange(picked.includes(name) ? picked.filter(p => p !== name) : [...picked, name])} className="accent-emerald-500 w-4 h-4" />
-            <span className="flex-1">{name}</span><span className="text-slate-500">{n}</span>
-          </label>
-        ))}
-      </div>
-    </details>
-  )
-}
 
 export default function MovementsTable({ items, closing, closingLabel = '', accounts, simple, fields, categories, onCreateCategory, fileName, onChanged }: Props) {
   const [query, setQuery] = useState('')
@@ -136,7 +117,7 @@ export default function MovementsTable({ items, closing, closingLabel = '', acco
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input aria-label="Buscar movimiento" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar persona, comercio o monto" className={`${CONTROL} w-full pl-9`} />
         </div>
-        <CheckFilter label="Categoría" options={catCounts} picked={cats} onChange={setCats} />
+        <CheckFilter label="Categoría" all={categories} options={catCounts} picked={cats} onChange={setCats} />
         {hasScope && <CheckFilter label="Ámbito" options={scopeCounts} picked={scopes} onChange={setScopes} />}
         <select aria-label="Entradas o salidas" value={kind} onChange={e => setKind(e.target.value)} className={CONTROL}>
           <option value="">Entradas y salidas</option><option value="income">Solo entradas</option><option value="expense">Solo salidas</option>
@@ -155,7 +136,7 @@ export default function MovementsTable({ items, closing, closingLabel = '', acco
       </dl></>}
       {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
 
-      <div className="bg-white/5 border border-white/5 rounded-2xl overflow-x-auto">
+      <div className="bg-white/5 border border-white/5 rounded-2xl overflow-x-auto relative">
         <table className={`w-full ${simple ? 'min-w-[680px]' : 'min-w-[860px]'} text-sm`}>
           <thead className="bg-white/5 text-slate-400 text-xs">
             <tr>
@@ -185,7 +166,7 @@ export default function MovementsTable({ items, closing, closingLabel = '', acco
                 {showIn && <td className="px-3 py-1 text-right text-emerald-400 tabular-nums whitespace-nowrap">{t.type === 'income' ? money(inOf(t)) : ''}</td>}
                 {showOut && <td className="px-3 py-1 text-right text-red-400 tabular-nums whitespace-nowrap">{t.type === 'income' ? '' : money(outOf(t))}</td>}
                 {closing && <td className="px-3 py-1 text-right text-slate-400 tabular-nums whitespace-nowrap">{money(closing.get(t.date) ?? 0)}</td>}
-                <td className="pr-2 text-right"><EditButton table="transactions" record={t} fields={fields} categories={categories} onCreateCategory={onCreateCategory} title="Editar movimiento" onSaved={onChanged} onDeleted={onChanged} /></td>
+                <td className="pr-2 text-right whitespace-nowrap"><Proof id={t.id} label={`${t.date.split('-').reverse().join('/')} · ${t.merchant || t.description || 'movimiento'} · RD$ ${money(cents(t.amount))}`} /><EditButton table="transactions" record={t} fields={fields} categories={categories} onCreateCategory={onCreateCategory} title="Editar movimiento" onSaved={onChanged} onDeleted={onChanged} /></td>
               </tr>
             ))}
           </tbody>

@@ -179,10 +179,11 @@ export default function ImportarPage() {
   }
 
   const included = groups.flatMap(g => g.rows.filter(r => r.include))
-  const missingAccount = groups.some(g => !g.accountId)
+  const missingAccount = groups.some(g => !g.accountId && g.rows.some(r => r.include))
   const missingDate = included.some(r => !r.date)
-  const finalOf = (g: Group) => { const a = accounts.find(x => x.id === g.accountId); return a ? { account: a, expected: expectedBalance(a, g.rows, saved), bank: toCents(g.bank) } : null }
-  const balanceChanges = groups.some(g => g.settled.length > 0) || groups.some(g => { const f = finalOf(g); return f && (f.bank ?? f.expected) !== Math.round(Number(f.account.balance) * 100) })
+  const finalOf = (g: Group) => { const a = accounts.find(x => x.id === g.accountId); return a ? { account: a, expected: expectedBalance(a, g.rows, saved), bank: toCents(g.bank), final: toCents(g.bank) ?? expectedBalance(a, g.rows, saved) } : null }
+  const seenBalances = (g: Group) => [...new Set(g.files.flatMap(x => x.statement.balance === null ? [] : [Math.round(x.statement.balance * 100)]))]
+  const balanceChanges = groups.some(g => g.settled.length > 0) || groups.some(g => { const f = finalOf(g); return f && f.final !== Math.round(Number(f.account.balance) * 100) })
 
   async function save() {
     setSaving(true); setError('')
@@ -194,7 +195,7 @@ export default function ImportarPage() {
     })))
     if (rows.length) {
       const { error } = await supabase.from('transactions').insert(rows)
-      if (error) { setSaving(false); setError('No se guardó nada. Intenta otra vez.'); return }
+      if (error) { setSaving(false); setError(`No se guardó nada. Motivo: ${error.message}`); return }
     }
     const problems: string[] = []
     const report: string[] = []
@@ -205,8 +206,10 @@ export default function ImportarPage() {
       }
       const f = finalOf(g)
       if (!f) continue
-      const final = f.bank ?? f.expected
-      const { error } = await supabase.from('accounts').update({ balance: final / 100 }).eq('id', g.accountId)
+      const final = f.final
+      const put = await supabase.from('accounts').update({ balance: final / 100 }).eq('id', g.accountId)
+      const check = await supabase.from('accounts').select('id,balance').eq('id', g.accountId).single()
+      const error = put.error || check.error || Math.round(Number(check.data?.balance) * 100) !== final
       if (error) problems.push(`Los movimientos de ${f.account.name} se guardaron, pero su monto no. Ponlo en Cuentas: ${money(final)}.`)
       else { const n = g.rows.filter(r => r.include).length; report.push(`${f.account.name}: ${n} movimiento${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}, monto ${money(final)}.`) }
     }
@@ -291,9 +294,10 @@ export default function ImportarPage() {
               </div>
               {f && (
                 <div className="text-sm space-y-1">
-                  <p className="text-slate-300">{news.length} nuevo{news.length === 1 ? '' : 's'} · {g.repeated} que ya tenías (se saltan) · en la app hay {money(Math.round(Number(f.account.balance) * 100))} y quedaría en <span className="text-white font-semibold">{money(f.expected)}</span></p>
+                  <p className="text-slate-300">{news.length} nuevo{news.length === 1 ? '' : 's'} · {g.repeated} que ya tenías (se saltan) · en la app hay {money(Math.round(Number(f.account.balance) * 100))} y quedaría en <span className="text-white font-semibold">{money(f.final)}</span></p>
                   {diff === 0 && <p className="text-emerald-400 font-medium">Cuadra con el banco.</p>}
-                  {counted.length > 0 && <p className="text-emerald-400 font-medium">Todo indica que cuadra con el banco: la diferencia es justo {counted.map(r => r.merchant).join(' y ')}, que el banco ya había contado en el monto anterior.</p>}
+                  {counted.length > 0 && <p className="text-emerald-400 font-medium">Queda igual que el banco. {counted.map(r => r.merchant).join(' y ')} se anota, pero no cambia el monto: ya estaba contado en el que tenías.</p>}
+                  {seenBalances(g).length > 1 && <p className="text-yellow-400">Tus fotos muestran balances distintos ({seenBalances(g).map(money).join(' y ')}). Arriba deja el más reciente.</p>}
                   {g.settled.length > 0 && <p className="text-slate-300">{g.settled.length} que estaba en tránsito y el banco ya confirmó.</p>}
                   {diff !== null && diff !== 0 && counted.length === 0 && <p className="text-yellow-400">No cuadra con el banco: hay {money(Math.abs(diff))} de diferencia. Puede faltar una captura con más movimientos{f.account.type === 'credit_card' ? ' o haber compras que el banco aún no muestra' : ''}. Si guardas, la cuenta queda con el monto del banco.</p>}
                   {diff === null && <p className="text-slate-500">No se vio el balance. Escríbelo para comprobar que cuadra.</p>}
@@ -327,7 +331,7 @@ export default function ImportarPage() {
           <button type="button" onClick={save} disabled={saving || missingAccount || missingDate || (!included.length && !balanceChanges)} className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white rounded-xl px-6 py-3 text-sm font-medium">
             {saving ? 'Guardando...' : included.length ? `Guardar ${included.length} y actualizar la cuenta` : balanceChanges ? 'Actualizar la cuenta' : 'Todo está al día'}
           </button>
-          {missingAccount && <p className="text-yellow-400 text-sm">Escoge la cuenta para continuar.</p>}
+          {missingAccount && <p className="text-yellow-400 text-sm">Escoge la cuenta para continuar. Si no la quieres guardar, quítale la marca y no se guarda.</p>}
           {missingDate && <p className="text-yellow-400 text-sm">Completa la fecha que falta.</p>}
         </div>
       )}

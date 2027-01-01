@@ -22,9 +22,10 @@ export default function CuentaPage() {
   const { id } = useParams<{ id: string }>()
   const [accounts, setAccounts] = useState<AccountRow[]>([])
   const [items, setItems] = useState<Tx[]>([])
+  const [used, setUsed] = useState<string[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [supabase] = useState(createClient)
-  const { categories, createCategory } = useCategories(items.map(t => t.category))
+  const { categories, createCategory } = useCategories([...items.map(t => t.category), ...used])
 
   const load = useCallback(async () => {
     const acc = await supabase.from('accounts').select('id,name,bank,balance,type').order('created_at')
@@ -39,6 +40,13 @@ export default function CuentaPage() {
       if (data.length < PAGE) break
     }
     if (failed) { setStatus('error'); return }
+    const names = new Set<string>()
+    for (let from = 0; ; from += PAGE) {
+      const { data } = await supabase.from('transactions').select('category').order('id').range(from, from + PAGE - 1)
+      for (const t of data ?? []) names.add(t.category)
+      if (!data || data.length < PAGE) break
+    }
+    setUsed([...names])
     setAccounts(acc.data ?? []); setItems(all); setStatus('ready')
   }, [id, supabase])
 
@@ -64,6 +72,8 @@ export default function CuentaPage() {
   return (
     <div className="space-y-6">
       <Link href="/cuentas" className="inline-flex items-center gap-2 text-slate-400 hover:text-white text-sm"><ArrowLeft size={16} /> Cuentas</Link>
+
+      <Link href={`/conciliacion/${id}`} className="inline-block bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl px-4 py-2.5 text-sm font-medium transition-colors">Conciliación</Link>
 
       <div className="bg-white/5 border border-white/5 rounded-2xl p-6">
         <p className="text-white font-medium">{account.name}</p>
