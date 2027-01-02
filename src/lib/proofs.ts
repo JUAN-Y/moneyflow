@@ -95,7 +95,7 @@ export async function proofImage(txId: string): Promise<string> {
   return URL.createObjectURL(await (await server({ op: 'image', tx: txId })).blob())
 }
 
-const readRows = async (file: File): Promise<{ monthly: boolean; rows: ServerRow[] }> => (await server({ op: 'rows' }, file)).json()
+export const readRows = async (file: File): Promise<{ monthly: boolean; rows: ServerRow[] }> => (await server({ op: 'rows' }, file)).json()
 
 /** Renglones de un PDF que trae estados de cuenta mensuales de la tarjeta (vacío si es otro PDF). */
 export async function readMonthly(file: File): Promise<BankRow[]> {

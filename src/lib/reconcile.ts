@@ -42,6 +42,21 @@ function match(a: Comparable, b: Comparable): 'same' | 'maybe' | null {
   return a.date && b.date ? 'maybe' : null
 }
 
+const NO_TEXT = ['', 'SINDESCRIPCION']
+const words = (s: string) => cleanText(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter(Boolean)
+/** Lo guardado perdió letras al leerse el PDF: está vacío, o casi todas sus palabras salen en el mismo orden en el texto completo. */
+function lostText(saved: string, full: string): boolean {
+  const a = plain(saved), b = plain(full)
+  if (NO_TEXT.includes(b) || a === b) return false
+  // Un texto más corto solo sirve si viene completo (las capturas lo cortan con puntos)
+  if (b.length <= a.length && !NO_TEXT.includes(a) && (/\.{2,}|…/.test(full) || words(full).length !== words(saved).length)) return false
+  if (NO_TEXT.includes(a)) return true
+  const from = words(saved), to = words(full)
+  let found = 0, k = 0
+  for (const w of from) { const i = to.findIndex((x, j) => j >= k && x.startsWith(w)); if (i >= 0) { found++; k = i + 1 } }
+  return found / from.length > 0.6 && found > (from[0] === 'TRANSFERENCIA' ? 2 : 0)
+}
+
 /** Las capturas se solapan: junta las de una cuenta sin repetir y completa las fechas que falten. */
 export function mergeFiles(files: ReadFile[]): ReadTx[] {
   const all: ReadTx[] = []
@@ -61,14 +76,31 @@ export function mergeFiles(files: ReadFile[]): ReadTx[] {
 }
 
 /** Separa lo nuevo de lo que ya está. Cada movimiento guardado solo puede tapar a uno leído. */
-export function findNew(read: ReadTx[], saved: SavedTx[], accountId: string): { fresh: (ReadTx & { doubt: boolean })[]; repeated: number; settled: { id: string; tx: ReadTx }[] } {
+export function findNew(read: ReadTx[], saved: SavedTx[], accountId: string): { fresh: (ReadTx & { doubt: boolean })[]; repeated: number; settled: { id: string; tx: ReadTx }[]; renamed: { saved: SavedTx; tx: ReadTx }[] } {
   const pool = saved.filter(s => s.account_id === accountId || s.account_id === null)
   const pending = new Set(read)
   let repeated = 0
+  const renamed: { saved: SavedTx; tx: ReadTx }[] = []
+  const sameMove = (t: ReadTx, s: SavedTx) => t.date === s.date && t.type === s.type && cents(t.amount) === cents(s.amount)
+  const take = (t: ReadTx, i: number) => {
+    const [s] = pool.splice(i, 1)
+    pending.delete(t); repeated++
+    if (sameMove(t, s) && lostText(s.description ?? '', t.description)) renamed.push({ saved: s, tx: t })
+  }
+  // Primero los de texto idéntico, para que uno sin nombre no se lleve el lugar de otro
   for (const t of read) {
+    const i = pool.findIndex(s => sameMove(t, s) && plain(s.description ?? '') === plain(t.description))
+    if (i >= 0) take(t, i)
+  }
+  // Después los que conservan parte del nombre, y al final los que no tienen ninguno
+  for (const t of pending) {
+    const i = pool.findIndex(s => sameMove(t, s) && !NO_TEXT.includes(plain(s.description ?? '')) && lostText(s.description ?? '', t.description))
+    if (i >= 0) take(t, i)
+  }
+  for (const t of pending) {
     // Sin fecha ni referencia no hay certeza: se deja como duda más abajo
     const i = pool.findIndex(s => match(t, s) === 'same' && (t.date || (refOf(t) && refOf(s))))
-    if (i >= 0) { pool.splice(i, 1); pending.delete(t); repeated++ }
+    if (i >= 0) take(t, i)
   }
   // Compras en tránsito que el banco ya confirmó: se actualizan, no se agregan otra vez
   const settled: { id: string; tx: ReadTx }[] = []
@@ -86,14 +118,14 @@ export function findNew(read: ReadTx[], saved: SavedTx[], accountId: string): { 
     if (i >= 0) pool.splice(i, 1)
     return { ...t, doubt: i >= 0 }
   })
-  return { fresh, repeated, settled }
+  return { fresh, repeated, settled, renamed }
 }
 
 /** Movimientos que todo banco dominicano escribe igual. */
 function bankCategory(text: string): string | null {
   if (/^(pago tarjeta|pago recibido via)/i.test(text)) return 'Pago de tarjeta'
   if (/^transferencia propia/i.test(text)) return 'Transferencia propia'
-  if (/^(cobro imp|comisi[oó]n|cargo (balance|mensual))/i.test(text)) return 'Cargos e impuestos del banco'
+  if (/^(cobro imp|comisi[oó]n|cargo (balance|mensual)|imp\. 0|inter[eé]s retenido)/i.test(text)) return 'Cargos e impuestos del banco'
   return null
 }
 
@@ -102,12 +134,32 @@ export function classify(fresh: (ReadTx & { doubt: boolean })[], saved: SavedTx[
   return fresh.map(t => {
     const text = cleanText(t.description) || 'Sin descripción'
     const key = plain(text)
-    const before = key.length >= 14 ? saved.filter(s => s.type === t.type && s.description && plain(s.description).length >= 14 && sameText(s.description, text)) : []
+    const before = key.length >= 14 && !NO_TEXT.includes(key) ? saved.filter(s => s.type === t.type && s.description && plain(s.description).length >= 14 && !NO_TEXT.includes(plain(s.description)) && sameText(s.description, text)) : []
     const only = (get: (s: SavedTx) => string | null) => { const v = [...new Set(before.map(get))]; return v.length === 1 ? v[0] : null }
     const [ruled] = applyRules([{ merchant: text, description: text, category: undefined as string | undefined }], rules)
     const guess = bankCategory(text) ?? (t.category && t.category !== 'Otros' ? t.category : 'Sin clasificar')
     return { ...t, merchant: only(s => s.merchant) || text, category: only(s => s.category) ?? ruled.category ?? guess, include: !t.doubt }
   }).sort((a, b) => (b.date ?? '9999').localeCompare(a.date ?? '9999'))
+}
+
+/** Qué guardar al recuperar un nombre: respeta el nombre y la categoría que ya pusiste tú. */
+export function recovered({ saved, tx }: { saved: SavedTx; tx: ReadTx }, all: SavedTx[], rules: Rule[]): { description: string; merchant: string; category: string } {
+  const [now] = classify([{ ...tx, category: undefined, doubt: false }], all.filter(s => s.id !== saved.id), rules)
+  const own = saved.merchant && plain(saved.merchant) !== plain(saved.description ?? '') && !NO_TEXT.includes(plain(saved.merchant))
+  return { description: savedDescription(tx), merchant: own ? saved.merchant! : now.merchant, category: saved.category === 'Sin clasificar' ? now.category : saved.category }
+}
+
+/** El texto completo lo da el servidor; el lector rápido pierde letras en algunos PDF. Van en el mismo orden por fecha y monto. */
+export function fullTexts(read: ReadTx[], rows: { date: string; cents: number; text: string }[]): ReadTx[] {
+  const free = [...rows]
+  return read.map(t => {
+    const i = free.findIndex(r => r.date === t.date && r.cents === signed(t))
+    if (i < 0) return t
+    const [{ text }] = free.splice(i, 1)
+    if (!text || plain(text).length <= plain(t.description).length) return t
+    const first = t.description.match(/^\d{1,6}\s+/)?.[0] ?? '', ref = t.description.match(/\d{9,}/)?.[0]
+    return { ...t, description: `${first}${text}${ref && !text.includes(ref) ? ` ${ref}` : ''}` }
+  })
 }
 
 /** Decide a qué cuenta pertenece cada archivo; las capturas sin número siguen a la que sí lo muestra. */

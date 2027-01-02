@@ -6,13 +6,13 @@ import { createClient } from '@/lib/supabase/client'
 import CategorySelect from '@/components/CategorySelect'
 import { isInternal } from '@/lib/categories'
 import { ruleKey, type Rule } from '@/lib/rules'
-import { alreadyCounted, assignAccounts, classify, cleanText, expectedBalance, findNew, mergeFiles, savedDescription, type Account, type NewTx, type ReadFile, type ReadTx, type SavedTx } from '@/lib/reconcile'
-import { readMonthly } from '@/lib/proofs'
+import { alreadyCounted, assignAccounts, classify, cleanText, expectedBalance, findNew, fullTexts, mergeFiles, recovered, savedDescription, type Account, type NewTx, signed, type ReadFile, type ReadTx, type SavedTx } from '@/lib/reconcile'
+import { readRows } from '@/lib/proofs'
 import { useCategories } from '@/lib/useCategories'
 import { Check, Clock, FileText, Image as ImageIcon, RotateCw, Upload, X } from 'lucide-react'
 
 type QueueItem = { id: number; file: File; status: 'pending' | 'processing' | 'waiting' | 'done' | 'error'; message?: string; read?: ReadFile }
-type Group = { key: string; files: ReadFile[]; accountId: string; rows: NewTx[]; repeated: number; settled: { id: string; tx: ReadTx }[]; bank: string }
+type Group = { key: string; files: ReadFile[]; accountId: string; rows: NewTx[]; repeated: number; settled: { id: string; tx: ReadTx }[]; renamed: { saved: SavedTx; tx: ReadTx }[]; bank: string }
 
 const PAGE = 1000
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -44,17 +44,19 @@ export default function ImportarPage() {
 
   function build(files: ReadFile[], accountId: string, key: string, accs: Account[], txs: SavedTx[], rls: Rule[]): Group {
     const merged = mergeFiles(files)
-    const { fresh, repeated, settled } = accountId ? findNew(merged, txs, accountId) : { fresh: merged.map(t => ({ ...t, doubt: false })), repeated: 0, settled: [] }
+    const { fresh, repeated, settled, renamed } = accountId ? findNew(merged, txs, accountId) : { fresh: merged.map(t => ({ ...t, doubt: false })), repeated: 0, settled: [], renamed: [] }
     const seen = files.map(f => f.statement.balance).find(b => b !== null)
-    return { key, files, accountId, repeated, settled, rows: classify(fresh, txs, rls), bank: seen === undefined || seen === null ? '' : seen.toFixed(2) }
+    return { key, files, accountId, repeated, settled, renamed, rows: classify(fresh, txs, rls), bank: seen === undefined || seen === null ? '' : seen.toFixed(2) }
   }
 
   async function readFile(file: File, report: (p: Partial<QueueItem>) => void): Promise<ReadFile | null> {
+    let pdf: Awaited<ReturnType<typeof readRows>> | null = null
     for (let attempt = 1; attempt <= 3; attempt++) {
       report({ status: 'processing', message: undefined })
       // El estado de cuenta mensual de la tarjeta tiene otro formato: lo lee el mismo lector de las conciliaciones
       if (attempt === 1 && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) {
-        const rows = await readMonthly(file).catch(() => [])
+        pdf = await readRows(file).catch(() => null)
+        const rows = pdf?.monthly ? pdf.rows : []
         if (rows.length) {
           report({ status: 'done', message: `${rows.length} movimiento${rows.length === 1 ? '' : 's'} leído${rows.length === 1 ? '' : 's'}` })
           return { name: file.name, statement: { last4: null, kind: 'card', balance: null }, transactions: rows.map(r => ({ date: r.date, amount: Math.abs(r.cents) / 100, type: r.cents > 0 ? 'income' as const : 'expense' as const, description: r.text, payment_method: 'card' })) }
@@ -69,7 +71,7 @@ export default function ImportarPage() {
           const n = data.transactions.length
           if (!n && data.statement?.balance == null) { report({ status: 'error', message: data.warning || 'No se vieron movimientos en este archivo.' }); return null }
           report({ status: 'done', message: `${n} movimiento${n === 1 ? '' : 's'} leído${n === 1 ? '' : 's'}` })
-          return { name: file.name, statement: data.statement ?? { last4: null, kind: null, balance: null }, transactions: data.transactions }
+          return { name: file.name, statement: data.statement ?? { last4: null, kind: null, balance: null }, transactions: pdf ? fullTexts(data.transactions, pdf.rows) : data.transactions }
         }
         if (res.status === 429 && attempt < 3) {
           report({ status: 'waiting', message: `La IA de Google está ocupada. Se reintenta sola en ${WAIT_SECONDS} segundos.` })
@@ -191,8 +193,16 @@ export default function ImportarPage() {
   const missingAccount = groups.some(g => !g.accountId && g.rows.some(r => r.include))
   const missingDate = included.some(r => !r.date)
   const finalOf = (g: Group) => { const a = accounts.find(x => x.id === g.accountId); return a ? { account: a, expected: expectedBalance(a, g.rows, saved), bank: toCents(g.bank), final: toCents(g.bank) ?? expectedBalance(a, g.rows, saved) } : null }
+  /** Fecha del primer movimiento, si la cuenta todavía no cuenta lo que había antes. */
+  const startedAtZero = (g: Group) => {
+    const a = accounts.find(x => x.id === g.accountId)
+    const mine = saved.filter(s => s.account_id === g.accountId)
+    if (!a || Math.round(Number(a.balance) * 100) !== mine.reduce((t, s) => t + signed({ ...s, amount: Number(s.amount) }), 0)) return ''
+    const first = [...mine.map(s => s.date), ...g.rows.flatMap(r => r.include && r.date ? [r.date] : [])].sort()[0]
+    return first ? first.split('-').reverse().join('/') : ''
+  }
   const seenBalances = (g: Group) => [...new Set(g.files.flatMap(x => x.statement.balance === null ? [] : [Math.round(x.statement.balance * 100)]))]
-  const balanceChanges = groups.some(g => g.settled.length > 0) || groups.some(g => { const f = finalOf(g); return f && f.final !== Math.round(Number(f.account.balance) * 100) })
+  const balanceChanges = groups.some(g => g.settled.length > 0 || g.renamed.length > 0) || groups.some(g => { const f = finalOf(g); return f && f.final !== Math.round(Number(f.account.balance) * 100) })
 
   async function save() {
     setSaving(true); setError('')
@@ -213,6 +223,10 @@ export default function ImportarPage() {
         const { error } = await supabase.from('transactions').update({ date: s.tx.date, description: savedDescription(s.tx) }).eq('id', s.id)
         if (error) problems.push(`No se pudo confirmar ${cleanText(s.tx.description)}.`)
       }
+      for (const r of g.renamed) {
+        const { error } = await supabase.from('transactions').update(recovered(r, saved, rules)).eq('id', r.saved.id)
+        if (error) problems.push(`No se pudo recuperar el nombre de ${cleanText(r.tx.description)}.`)
+      }
       const f = finalOf(g)
       if (!f) continue
       const final = f.final
@@ -220,7 +234,7 @@ export default function ImportarPage() {
       const check = await supabase.from('accounts').select('id,balance').eq('id', g.accountId).single()
       const error = put.error || check.error || Math.round(Number(check.data?.balance) * 100) !== final
       if (error) problems.push(`Los movimientos de ${f.account.name} se guardaron, pero su monto no. Ponlo en Cuentas: ${money(final)}.`)
-      else { const n = g.rows.filter(r => r.include).length; report.push(`${f.account.name}: ${n} movimiento${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}, monto ${money(final)}.`) }
+      else { const n = g.rows.filter(r => r.include).length; report.push(`${f.account.name}: ${n} movimiento${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}, monto ${money(final)}.${g.renamed.length ? ` Nombres recuperados: ${g.renamed.length}.` : ''}`) }
     }
     const news = Object.entries(learned).map(([keyword, category]) => ({ user_id: user?.id, keyword, category }))
     if (news.length) {
@@ -308,6 +322,8 @@ export default function ImportarPage() {
                   {counted.length > 0 && <p className="text-emerald-400 font-medium">Queda igual que el banco. {counted.map(r => r.merchant).join(' y ')} se anota, pero no cambia el monto: ya estaba contado en el que tenías.</p>}
                   {seenBalances(g).length > 1 && <p className="text-yellow-400">Tus fotos muestran balances distintos ({seenBalances(g).map(money).join(' y ')}). Arriba deja el más reciente.</p>}
                   {g.settled.length > 0 && <p className="text-slate-300">{g.settled.length} que estaba en tránsito y el banco ya confirmó.</p>}
+                  {g.renamed.length > 0 && <p className="text-emerald-400">Se recupera el nombre completo de {g.renamed.length} que ya tenías, sin repetirlos ni cambiar el monto.</p>}
+                  {diff !== null && diff > 0 && counted.length === 0 && startedAtZero(g) && <p className="text-slate-300">Esta cuenta empezó en cero: la diferencia debe ser lo que tenías en el banco antes del {startedAtZero(g)}. Si no era esa cantidad, falta algún movimiento.</p>}
                   {diff !== null && diff !== 0 && counted.length === 0 && <p className="text-yellow-400">No cuadra con el banco: hay {money(Math.abs(diff))} de diferencia. Puede faltar una captura con más movimientos{f.account.type === 'credit_card' ? ' o haber compras que el banco aún no muestra' : ''}. Si guardas, la cuenta queda con el monto del banco.</p>}
                   {diff === null && <p className="text-slate-500">No se vio el balance. Escríbelo para comprobar que cuadra.</p>}
                 </div>
