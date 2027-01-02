@@ -7,6 +7,7 @@ import CategorySelect from '@/components/CategorySelect'
 import { isInternal } from '@/lib/categories'
 import { ruleKey, type Rule } from '@/lib/rules'
 import { alreadyCounted, assignAccounts, classify, cleanText, expectedBalance, findNew, mergeFiles, savedDescription, type Account, type NewTx, type ReadFile, type ReadTx, type SavedTx } from '@/lib/reconcile'
+import { readMonthly } from '@/lib/proofs'
 import { useCategories } from '@/lib/useCategories'
 import { Check, Clock, FileText, Image as ImageIcon, RotateCw, Upload, X } from 'lucide-react'
 
@@ -51,6 +52,14 @@ export default function ImportarPage() {
   async function readFile(file: File, report: (p: Partial<QueueItem>) => void): Promise<ReadFile | null> {
     for (let attempt = 1; attempt <= 3; attempt++) {
       report({ status: 'processing', message: undefined })
+      // El estado de cuenta mensual de la tarjeta tiene otro formato: lo lee el mismo lector de las conciliaciones
+      if (attempt === 1 && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) {
+        const rows = await readMonthly(file).catch(() => [])
+        if (rows.length) {
+          report({ status: 'done', message: `${rows.length} movimiento${rows.length === 1 ? '' : 's'} leído${rows.length === 1 ? '' : 's'}` })
+          return { name: file.name, statement: { last4: null, kind: 'card', balance: null }, transactions: rows.map(r => ({ date: r.date, amount: Math.abs(r.cents) / 100, type: r.cents > 0 ? 'income' as const : 'expense' as const, description: r.text, payment_method: 'card' })) }
+        }
+      }
       const form = new FormData()
       form.append('file', file)
       try {

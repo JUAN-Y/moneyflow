@@ -17,7 +17,7 @@ function extractTextFromPdfBuffer(buffer: Buffer): string {
     const streamData = sm[1]
     const streamBuf = Buffer.from(streamData, 'latin1')
     try {
-      const decompressed = zlib.inflateSync(streamBuf).toString('latin1')
+      const decompressed = inflate(streamBuf).toString('latin1')
       allChunks.push(extractTextFromDecompressedStream(decompressed))
     } catch {
       // Not compressed — try raw
@@ -26,6 +26,12 @@ function extractTextFromPdfBuffer(buffer: Buffer): string {
   }
 
   return allChunks.filter(Boolean).join('\n')
+}
+
+// Algunos PDF de banco traen la cabecera o el final mal: se aprovecha todo lo que se pueda leer
+function inflate(data: Buffer): Buffer {
+  const options = { finishFlush: zlib.constants.Z_SYNC_FLUSH }
+  try { return zlib.inflateSync(data, options) } catch { return zlib.inflateRawSync(data.subarray(2), options) }
 }
 
 function extractTextFromDecompressedStream(text: string): string {

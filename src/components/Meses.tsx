@@ -13,11 +13,18 @@ const FIRST = { label: 'Conciliación septiembre a diciembre 2026', months: ['20
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 
-function periods(now: string) {
+function periods(now: string, start: string) {
   // Hasta diciembre del año del mes que viene: siempre quedan renglones por delante
   const [y, m] = now.split('-').map(Number)
   const last = Math.max(2027, m === 12 ? y + 1 : y)
-  const list = [FIRST]
+  const list: { label: string; months: string[] }[] = []
+  // Si hay movimientos de antes de la primera conciliación, cada uno de esos meses va en su renglón
+  const [sy, sm] = start.split('-').map(Number)
+  for (let n = sy * 12 + sm - 1; n < 2026 * 12 + 8; n++) {
+    const year = Math.floor(n / 12), i = n % 12
+    list.push({ label: `Conciliación de ${NAMES[i]} ${year}`, months: [`${year}-${String(i + 1).padStart(2, '0')}`] })
+  }
+  list.push(FIRST)
   for (let year = 2027; year <= last; year++)
     NAMES.forEach((name, i) => list.push({ label: `Conciliación de ${name} ${year}`, months: [`${year}-${String(i + 1).padStart(2, '0')}`] }))
   return list
@@ -137,7 +144,8 @@ export default function Meses({ accounts, round, busy, onPick }: { accounts: Acc
   }, [round])
 
   const now = today()
-  const list = periods(now)
+  const start = Object.keys(data?.sums ?? {}).filter(k => accounts.some(a => k.startsWith(`${a.id}:`))).map(k => k.split(':')[1]).sort()[0] ?? FIRST.months[0]
+  const list = periods(now, start)
   // A la vista: lo ya transcurrido y los tres renglones que siguen
   const current = list.reduce((last, p, i) => (p.months[0] <= now ? i : last), 0)
   const shown = all ? list : list.slice(0, current + 4)

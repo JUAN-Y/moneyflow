@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import Reset from '@/components/Reset'
 import { Check } from 'lucide-react'
 
 const THEMES = [
@@ -109,6 +110,8 @@ export default function AjustesPage() {
       <button onClick={saveSettings} className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-2.5 rounded-xl text-sm font-medium transition-colors">
         {saved ? <><Check size={16} /> Guardado</> : 'Guardar cambios'}
       </button>
+
+      <Reset />
     </div>
   )
 }
